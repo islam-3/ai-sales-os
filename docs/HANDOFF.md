@@ -23,6 +23,20 @@ CI holds the same URL as the `PRODUCTION_URL` secret.
 **Chat is working.** The 12–15 October credit outage is over. Model
 calls through `/api/chat` succeeded on 30 October (see §2).
 
+**Every model call is on OpenAI since 2026-11-20 (`f41ebdc`).**
+Classifier and coverage on gpt-6-luna; reply, lead extraction,
+answer-gap judge, shortener and the dashboard greeting on
+gpt-6.1-terra (`OPENAI_STACK`, lib/test-tenant.ts;
+`lib/model-provider.ts`). Checked after the deploy: the smoke run
+passed, and all 174 usage rows since it started were OpenAI. The
+reply's fallback chain was drilled live (retry, second model, safe
+fallback), all three as designed.
+
+**Rollback:** set `MODEL_PROVIDER=anthropic` in Vercel and redeploy;
+every tenant is served by Sonnet and Haiku again, no code change. The
+Anthropic SDK and key stay in the code for this until part 2 (their
+removal), after a few days of clean production traffic.
+
 ---
 
 ## 1. What is live
@@ -334,7 +348,13 @@ conversations/day for a tenant.
 
 ### 6.6 Cost per conversation
 
-**7.35¢** on test-clinic, from `usage_events`. Reply and classifier:
+**2.84¢** on test-clinic since the switch to OpenAI (2026-11-20), at
+6.28 visitor turns: reply $0.02183, lead extraction $0.00595,
+classifier $0.00041, coverage $0.00009. Capture adds at most +36% (cold
+cache, both caps hit). Measured from the post-deploy smoke run;
+README.md "Cost per conversation" is the source.
+
+Before the switch (Sonnet and Haiku): **7.35¢** on test-clinic, from `usage_events`. Reply and classifier:
 4,998 recorded calls across 405 conversations. Lead extraction: 43
 calls measured after it moved to every turn with caching on
 2026-11-04. Regenerate with `scripts/report-cost-per-conversation.ts`

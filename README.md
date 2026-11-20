@@ -105,6 +105,49 @@ Before changing any detector that reads text, measure it across all six.
 
 ## Cost per conversation
 
+**2.84 cents** at 6.28 visitor turns, test-clinic, on OpenAI since
+2026-11-20 (f41ebdc). Measured from the post-deploy smoke run: 6
+conversations of 7 turns, 174 usage rows, every one OpenAI, $0.0315
+per 7-turn conversation. Regenerate with
+`scripts/check-provider-since.ts <ISO time> test-clinic` (no model
+calls; it reads usage_events).
+
+| Call | Model | Per conv | Each | Subtotal (6.28 turns) |
+|---|---|---|---|---|
+| reply | gpt-6.1-terra | 6.28 | $0.003476 | **$0.02183** |
+| lead extraction (every turn, cached) | gpt-6.1-terra | 6.28 | $0.000948 | **$0.00595** |
+| classifier (six keys) | gpt-6-luna | 6.28 | $0.000065 | **$0.00041** |
+| coverage | gpt-6-luna | near a close, ~1 | $0.000093 | **$0.00009** |
+| business facts query | text-embedding-3-small | 6.28 | $0.000001 | negligible |
+| | | | | **$0.02828** |
+
+**−62%** against the 7.35¢ below. The reply is three quarters of what is
+left. On test-realty, a smaller knowledge base, the same stack measured
+$0.018 per conversation (docs/reply-provider-2026-11-20-realty.md).
+
+Capture on OpenAI, measured in the migration's step 4 on test-clinic's
+23 entries (docs/answer-gap-*-terra-2026-11-19.txt,
+docs/question-match-terra-2026-11-19.txt): the judge is $0.0053 when it
+writes the knowledge base to OpenAI's cache and $0.00033 when it reads
+it; the rewrite and group match $0.00065.
+
+| Scenario | Warm cache | Cold cache |
+|---|---|---|
+| 0 questions asked | $0 | $0 |
+| 2 questions, both answered | $0.00066 | $0.00563 |
+| 2 questions, 1 gap | $0.00131 | $0.00628 |
+| 4 questions, 2 gaps | $0.00262 | $0.00759 |
+| **8 questions (judge cap), 4 gaps (row cap)** | **$0.00524** | **$0.01021** |
+
+Worst case **+36%** on the 2.84¢ total with a cold cache, +19% warm.
+
+Rollback: `MODEL_PROVIDER=anthropic` in Vercel serves every tenant
+from the models below again, with no code change
+(lib/model-provider.ts). It stays until the Anthropic SDK and key are
+removed.
+
+### Before the switch: Sonnet and Haiku (kept for comparison)
+
 **7.35 cents**, test-clinic. Reply and classifier: 4,998 recorded calls
 across 405 conversations. Lead extraction: 43 calls measured after it
 moved to every turn with caching on 2026-11-04 (below). Regenerate with:
