@@ -1,0 +1,77 @@
+name: Production health check
+
+# Two scheduled checks, each failing loudly when production is not
+# serving. A failed scheduled run makes GitHub email the account that
+# owns the workflow (Settings → Notifications → Actions: "Failed
+# workflows only", email on). That email is the alert.
+#
+# Why it exists: on 27 November 2026 the Supabase project had been
+# paused for up to a week and every chat answered "Unknown chat link".
+# Nothing noticed.
+#
+#   - every hour, FREE: GET /api/health, one head-only database read.
+#     Catches the database being down within the hour, at no cost.
+#   - every 6 hours, PAID (~$0.0055, about $0.66 a month): one real
+#     chat turn on test-clinic (scripts/check-chat-live.ts). Catches a
+#     chat that answers but answers badly: degraded, empty, or the safe
+#     fallback sentence (a model provider out of credit, say).
+#
+# The daily keep-alive that stops the project pausing is Vercel Cron
+# (vercel.json), not this file: GitHub switches scheduled workflows off
+# after 60 days without repository activity, and the keep-alive must
+# not depend on that.
+on:
+  schedule:
+    - cron: "7 * * * *"
+    - cron: "37 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      chat:
+        description: "Also run the paid chat check (one turn, ~$0.0055)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Database reachable through the app
+        env:
+          BASE_URL: ${{ secrets.PRODUCTION_URL }}
+        run: |
+          code=$(curl -s -o body.json -w "%{http_code}" -m 30 "$BASE_URL/api/health" || echo "000")
+          echo "HTTP $code: $(cat body.json 2>/dev/null)"
+          if [ "$code" != "200" ]; then
+            echo "::error title=Production health check failed::/api/health answered HTTP $code. The database may be paused or down; chat cannot reach any tenant."
+            exit 1
+          fi
+
+  chat:
+    needs: health
+    if: github.event.schedule == '37 */6 * * *' || inputs.chat == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: One real chat turn on test-clinic
+        env:
+          LIVE: "1"
+          BASE_URL: ${{ secrets.PRODUCTION_URL }}
+        run: |
+          if ! npx tsx scripts/check-chat-live.ts; then
+            echo "::error title=Production chat check failed::A real chat turn on test-clinic did not get a proper reply. See the log above."
+            exit 1
+          fi
