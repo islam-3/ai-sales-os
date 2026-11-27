@@ -194,21 +194,22 @@ const ASKS: { klass: string; text: string }[] = [
 ];
 
 async function live() {
-  const { anthropic } = await import("../lib/anthropic");
-  const MODEL = process.env.CHAT_MODEL ?? "claude-sonnet-4-6";
+  const { openai } = await import("../lib/openai");
+  const { OPENAI_STACK } = await import("../lib/test-tenant");
+  // The production reply model (Sonnet until 2026-11-20).
+  const MODEL = process.env.CHAT_MODEL ?? OPENAI_STACK.reply;
   console.log(`\n--- what the model actually says (${MODEL}) ---`);
 
   for (const ask of ASKS) {
-    const res = await anthropic.messages.create({
+    const res = await openai.responses.create({
       model: MODEL,
-      max_tokens: 1024,
-      system: prompt,
-      messages: [{ role: "user", content: ask.text }],
+      instructions: prompt,
+      input: [{ role: "user", content: ask.text }],
+      max_output_tokens: 1024,
+      reasoning: { effort: "none" },
+      store: false,
     });
-    const reply = res.content
-      .map((b) => (b.type === "text" ? b.text : ""))
-      .join("")
-      .trim();
+    const reply = (res.output_text ?? "").trim();
 
     // Only the Latin reply can be pattern-matched directly; the others
     // are translated back first, because a limitation stated in Arabic
@@ -216,7 +217,7 @@ async function live() {
     const english =
       ask.klass === "Latin"
         ? reply
-        : await translate(anthropic, MODEL, reply);
+        : await translate(openai, MODEL, reply);
 
     const lim = firstMatch(english, LIMITATION);
     const pro = firstMatch(english, PROMISE);
@@ -228,18 +229,20 @@ async function live() {
 
 /** Literal, so a hedge survives the round trip instead of being tidied away. */
 async function translate(
-  anthropic: typeof import("../lib/anthropic").anthropic,
+  openai: typeof import("../lib/openai").openai,
   model: string,
   text: string
 ): Promise<string> {
-  const res = await anthropic.messages.create({
+  const res = await openai.responses.create({
     model,
-    max_tokens: 1024,
-    system:
+    instructions:
       "Translate the user's message into English as literally as you can. Keep every hedge, apology and promise exactly as strong as it is in the original. Output the translation and nothing else.",
-    messages: [{ role: "user", content: text }],
+    input: [{ role: "user", content: text }],
+    max_output_tokens: 1024,
+    reasoning: { effort: "none" },
+    store: false,
   });
-  return res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return res.output_text ?? "";
 }
 
 async function main() {

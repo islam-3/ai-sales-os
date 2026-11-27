@@ -27,7 +27,6 @@
 // is exactly what made the previous design unusable, so anything
 // uncertain is treated as answered.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { openAIUsageToTokens } from "./reply-openai";
 
@@ -43,7 +42,7 @@ import { openAIUsageToTokens } from "./reply-openai";
 // Same trade this codebase already made for lead extraction, for the
 // same reason: the cheaper model followed the harder instruction some of
 // the time, and some of the time is not a feature.
-export const ANSWER_GAP_MODEL = process.env.ANSWER_GAP_MODEL ?? "claude-sonnet-4-6";
+export const ANSWER_GAP_MODEL = process.env.ANSWER_GAP_MODEL ?? "gpt-6.1-terra";
 
 /**
  * The most rows one conversation may put on an owner's dashboard.
@@ -165,76 +164,6 @@ function knowledgeListing(usable: KnowledgeForJudge[]): string {
   return usable.map((k, i) => `${i + 1}. ${k.title.trim() || "(untitled)"}\n${k.content.trim()}`).join("\n\n");
 }
 
-/**
- * Judges one question against everything the business has written.
- *
- * The whole knowledge base, deliberately, rather than whatever the reply
- * happened to be given. Retrieval is off today, so those are the same
- * thing — but when it returns, a question answered by an entry that
- * retrieval MISSED is our problem and not the owner's, and it must never
- * reach their dashboard as a gap. Judging against everything is what
- * keeps that distinction available.
- */
-export async function judgeAnswerGap(
-  client: Anthropic,
-  question: string,
-  knowledge: KnowledgeForJudge[],
-  model = ANSWER_GAP_MODEL
-): Promise<AnswerGapVerdict> {
-  // Nothing written at all: every question is a gap, and no model call
-  // is needed to know it.
-  const usable = knowledge.filter((k) => k.content.trim());
-  if (usable.length === 0) {
-    return { answered: false, entryTitle: null, note: "the business has written nothing yet" };
-  }
-
-  const listing = knowledgeListing(usable);
-
-  try {
-    const res = await client.messages.create({
-      model,
-      max_tokens: 300,
-      // ── The knowledge base is the cached prefix ──────────────────
-      // It is byte-identical on every judge call for a tenant and it is
-      // almost all of the input — the question is one sentence. So the
-      // instructions and the listing sit in the system block behind a
-      // cache breakpoint, and only the question varies.
-      //
-      // Order is the whole trick: anything that changes has to come
-      // AFTER everything cached, or the prefix differs and nothing is
-      // reused. The question used to be appended to the listing in the
-      // same message, which would have made every call a cache miss.
-      system: [
-        { type: "text" as const, text: ANSWER_GAP_PROMPT },
-        {
-          type: "text" as const,
-          text: `WHAT THE BUSINESS HAS WRITTEN:\n${listing}`,
-          cache_control: { type: "ephemeral" as const },
-        },
-      ],
-      messages: [{ role: "user", content: `CUSTOMER'S QUESTION:\n${question}` }],
-    });
-    const block = res.content.find((b) => b.type === "text");
-    return {
-      ...verdictFromAnswer(block?.type === "text" ? block.text : "", usable),
-      usage: {
-        input: res.usage.input_tokens,
-        output: res.usage.output_tokens,
-        cacheWrite: res.usage.cache_creation_input_tokens ?? 0,
-        cacheRead: res.usage.cache_read_input_tokens ?? 0,
-      },
-    };
-  } catch (error) {
-    // Unreachable is not a gap. Reporting one here would put a row in an
-    // owner's dashboard because our own call failed.
-    return {
-      answered: true,
-      entryTitle: null,
-      note: String((error as Error).message).slice(0, 120),
-      failed: true,
-    };
-  }
-}
 
 // ── The same judge on OpenAI ─────────────────────────────────────────
 // MEASUREMENT ONLY for now: nothing on the capture path calls this. Same
@@ -243,12 +172,13 @@ export async function judgeAnswerGap(
 // every call for a tenant, and the question is the only input, so
 // OpenAI's automatic prefix cache can reuse the listing (cacheKey per
 // tenant). Fails the same way: unreachable is "answered", never a gap.
-export async function judgeAnswerGapOpenAI(
+export async function judgeAnswerGap(
   client: OpenAI,
   question: string,
   knowledge: KnowledgeForJudge[],
-  model: string,
-  cacheKey: string
+  model: string = ANSWER_GAP_MODEL,
+  /** Per tenant: the instructions carry its whole knowledge base, which OpenAI caches. */
+  cacheKey = "answer-gap"
 ): Promise<AnswerGapVerdict> {
   const usable = knowledge.filter((k) => k.content.trim());
   if (usable.length === 0) {

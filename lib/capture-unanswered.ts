@@ -25,17 +25,15 @@
 // of the material directly.
 
 import { randomUUID } from "node:crypto";
-import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   judgeAnswerGap,
-  judgeAnswerGapOpenAI,
   ANSWER_GAP_MODEL,
   MAX_CAPTURED_ROWS_PER_CONVERSATION,
   MAX_JUDGE_CALLS_PER_CONVERSATION,
   type KnowledgeForJudge,
 } from "./answer-gap";
-import { shortenAndMatch, shortenAndMatchOpenAI, SHORTEN_MODEL } from "./question-short";
+import { shortenAndMatch, SHORTEN_MODEL } from "./question-short";
 import type OpenAI from "openai";
 import { generateEmbedding } from "./embeddings";
 import { recordUsage } from "./usage";
@@ -73,7 +71,6 @@ export { shouldJudge } from "./capture-gate";
  */
 export async function captureIfUnanswered({
   supabase,
-  anthropic,
   openai,
   tenantId,
   sessionId,
@@ -83,12 +80,8 @@ export async function captureIfUnanswered({
   script,
 }: {
   supabase: SupabaseClient;
-  anthropic: Anthropic;
-  /**
-   * The judge and the shortener on OpenAI instead, under the test-only
-   * OpenAI stack (lib/test-tenant.ts). Absent everywhere else.
-   */
-  openai?: { client: OpenAI; judgeModel: string; shortenModel: string };
+  /** The judge (ANSWER_GAP_MODEL) and the shortener (SHORTEN_MODEL) run on it. */
+  openai: OpenAI;
   tenantId: string;
   sessionId: string;
   /** The visitor's message, as they typed it. */
@@ -181,9 +174,7 @@ export async function captureIfUnanswered({
    */
   async function judgeAndRecord(): Promise<CaptureOutcome> {
     // ── The judge ─────────────────────────────────────────────────────
-    const verdict = openai
-      ? await judgeAnswerGapOpenAI(openai.client, question, knowledge, openai.judgeModel, `answer-gap-${tenantId}`)
-      : await judgeAnswerGap(anthropic, question, knowledge);
+    const verdict = await judgeAnswerGap(openai, question, knowledge, ANSWER_GAP_MODEL, `answer-gap-${tenantId}`);
 
     // Metered whatever it decided. "Answered" is the common case and
     // the cheapest outcome for the owner, but it is not a free call,
@@ -194,8 +185,8 @@ export async function captureIfUnanswered({
         tenantId,
         sessionId,
         callType: "answer_gap_judge",
-        provider: openai ? "openai" : "anthropic",
-        model: openai ? openai.judgeModel : ANSWER_GAP_MODEL,
+        provider: "openai",
+        model: ANSWER_GAP_MODEL,
         tokens: {
           inputTokens: verdict.usage.input,
           outputTokens: verdict.usage.output,
@@ -264,9 +255,7 @@ export async function captureIfUnanswered({
     // One call. The model decides whether the question is one of the
     // candidates; validated at 0 wrong merges in 123 decisions against
     // ten groups (docs/question-match-2026-10-30.txt).
-    const short = openai
-      ? await shortenAndMatchOpenAI(openai.client, question, teamLanguage, candidates, openai.shortenModel)
-      : await shortenAndMatch(anthropic, question, teamLanguage, candidates);
+    const short = await shortenAndMatch(openai, question, teamLanguage, candidates);
     const existingGroup = short.groupId;
     if (short.usage) {
       // Awaited, like the judge above: this whole function already runs
@@ -278,8 +267,8 @@ export async function captureIfUnanswered({
         tenantId,
         sessionId,
         callType: "question_shorten",
-        provider: openai ? "openai" : "anthropic",
-        model: openai ? openai.shortenModel : SHORTEN_MODEL,
+        provider: "openai",
+        model: SHORTEN_MODEL,
         tokens: { inputTokens: short.usage.input, outputTokens: short.usage.output },
       });
     }

@@ -25,7 +25,6 @@
 //     app/api/chat/route.ts), so history comes back in the same order on
 //     every read.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import type { TokenCounts } from "./ai-pricing";
 import { buildLeadExtractionPrompt } from "./lead-language";
@@ -38,7 +37,8 @@ import { openAIUsageToTokens } from "./reply-openai";
  * one way and 3 of 4 the other; Sonnet was 4 of 4 on the harder
  * direction, and no prompt wording fixed Haiku.
  */
-export const LEAD_EXTRACTION_MODEL = "claude-sonnet-4-6";
+/** OpenAI only since 2026-11-27 (Sonnet before 2026-11-20). */
+export const LEAD_EXTRACTION_MODEL = "gpt-6.1-terra";
 
 /**
  * The output limit for one extraction, on every provider.
@@ -98,17 +98,16 @@ function turnText(turn: TranscriptTurn): string {
 }
 
 /**
- * One text block per turn, breakpoint on the last.
+ * One text block per turn, sent to OpenAI as one input message each, so
+ * each call's input begins with the previous call's and the automatic
+ * prefix cache can reuse it (docs/extraction-cache-2026-11-18-messages.md).
  *
  * The block text is the same line the single-string transcript used, so
- * the model reads the same words; only where the cache can cut changes.
+ * the model reads the same words.
  */
-export function transcriptBlocks(turns: TranscriptTurn[]): Anthropic.TextBlockParam[] {
-  return turns.map((turn, i) =>
-    i === turns.length - 1
-      ? { type: "text", text: turnText(turn), cache_control: { type: "ephemeral" } }
-      : { type: "text", text: turnText(turn) }
-  );
+export type TranscriptBlock = { type: "text"; text: string };
+export function transcriptBlocks(turns: TranscriptTurn[]): TranscriptBlock[] {
+  return turns.map((turn) => ({ type: "text", text: turnText(turn) }));
 }
 
 /** The same transcript as one string, for the checks that read it as text. */
@@ -164,51 +163,6 @@ export const LEAD_EXTRACTION_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/**
- * One extraction call. Never throws: a failure comes back as `error`.
- *
- * Kept apart from saving the result so the format can be measured on
- * stored transcripts (scripts/measure-lead-extraction-format.ts) through
- * exactly the request production sends.
- */
-export async function callLeadExtraction(
-  client: Anthropic,
-  language: string,
-  turns: TranscriptTurn[]
-): Promise<{
-  extracted: Partial<ExtractedLead> | null;
-  rawText: string;
-  usage: Anthropic.Usage | null;
-  /** Why the model stopped: "max_tokens" means the JSON was cut off. */
-  stopReason?: string | null;
-  error?: string;
-}> {
-  try {
-    // No effort setting: a short task with nothing to tune down. The
-    // format is enforced (LEAD_EXTRACTION_SCHEMA).
-    const response = await client.messages.create({
-      model: LEAD_EXTRACTION_MODEL,
-      max_tokens: LEAD_EXTRACTION_MAX_TOKENS,
-      output_config: { format: { type: "json_schema", schema: LEAD_EXTRACTION_SCHEMA } },
-      system: buildLeadExtractionPrompt(language),
-      messages: [{ role: "user", content: transcriptBlocks(turns) }],
-    });
-    const textBlock = response.content.find((block) => block.type === "text");
-    const rawText = textBlock?.type === "text" ? textBlock.text : "";
-    const jsonText = rawText
-      .trim()
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
-    try {
-      return { extracted: normaliseContactDigits(JSON.parse(jsonText)), rawText, usage: response.usage, stopReason: response.stop_reason };
-    } catch {
-      return { extracted: null, rawText, usage: response.usage, stopReason: response.stop_reason, error: "unparseable JSON" };
-    }
-  } catch (error) {
-    return { extracted: null, rawText: "", usage: null, error: String((error as Error).message).slice(0, 200) };
-  }
-}
 
 // ── The same extraction on OpenAI ────────────────────────────────────
 // EXPERIMENT ONLY. Reached through testExtractionModel (lib/test-tenant.ts),
@@ -266,7 +220,7 @@ export function toOpenAIExtractionInput(request: OpenAIExtractionRequest): { rol
  * Returns our own token columns rather than OpenAI's usage object, so the
  * caller records it exactly like the Anthropic call.
  */
-export async function callLeadExtractionOpenAI(
+export async function callLeadExtraction(
   client: OpenAI,
   model: string,
   language: string,

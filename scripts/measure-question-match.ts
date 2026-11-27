@@ -3,8 +3,9 @@
 //   DOTENV_CONFIG_PATH=.env.local npx tsx -r dotenv/config \
 //     scripts/measure-question-match.ts | tee docs/question-match-<date>.txt
 //
-// 40 cases x RUNS (default 3) Sonnet calls. ~$0.0015 each, ~$0.18 for
-// the default. Ask before running it.
+// 41 cases x RUNS (default 3) calls on SHORTEN_MODEL (gpt-6.1-terra):
+// $0.00065 each, about $0.08 for the default (measured 2026-11-19). Ask
+// before running it.
 //
 // The bar is not an average. ONE wrong merge on ANY run fails it: a
 // wrong merge hides a customer's question inside a line that is not it,
@@ -12,21 +13,15 @@
 // merges are reported, not failed — that is the duplicate line the
 // embedding threshold already produces.
 
-import { anthropic } from "../lib/anthropic";
-import { shortenAndMatch, shortenAndMatchOpenAI } from "../lib/question-short";
+import { shortenAndMatch, SHORTEN_MODEL } from "../lib/question-short";
 import { calculateCostUsd } from "../lib/ai-pricing";
 
-// SHORTEN_PROVIDER=openai runs shortenAndMatchOpenAI (SHORTEN_MODEL,
-// default gpt-6.1-terra) on the same cases; default is Sonnet.
-const OPENAI_SHORTEN = process.env.SHORTEN_PROVIDER === "openai";
-const OPENAI_MODEL = process.env.SHORTEN_MODEL ?? "gpt-6.1-terra";
+// SHORTEN_MODEL (env) overrides the model; default lib's SHORTEN_MODEL.
+const MODEL = SHORTEN_MODEL;
 import { CASES, GROUPS } from "./question-match-cases";
 
 const RUNS = Number(process.env.RUNS ?? 3);
 const CONCURRENCY = 4;
-// Sonnet 4.6, per token.
-const INPUT_PRICE = 3 / 1_000_000;
-const OUTPUT_PRICE = 15 / 1_000_000;
 
 type Result = {
   run: number;
@@ -44,10 +39,8 @@ async function runOnce(run: number): Promise<{ results: Result[]; cost: number }
   async function worker() {
     while (next < CASES.length) {
       const index = next++;
-      const r = OPENAI_SHORTEN
-        ? await shortenAndMatchOpenAI((await import("../lib/openai")).openai, CASES[index].question, "English", GROUPS, OPENAI_MODEL)
-        : await shortenAndMatch(anthropic, CASES[index].question, "English", GROUPS);
-      if (r.usage) cost += OPENAI_SHORTEN ? calculateCostUsd(OPENAI_MODEL, { inputTokens: r.usage.input, outputTokens: r.usage.output }) : r.usage.input * INPUT_PRICE + r.usage.output * OUTPUT_PRICE;
+      const r = await shortenAndMatch((await import("../lib/openai")).openai, CASES[index].question, "English", GROUPS, MODEL);
+      if (r.usage) cost += calculateCostUsd(MODEL, { inputTokens: r.usage.input, outputTokens: r.usage.output });
       results.push({ run, index, got: r.groupId, text: r.text, rejected: r.reason, matchRaw: r.matchRaw });
     }
   }
@@ -57,7 +50,7 @@ async function runOnce(run: number): Promise<{ results: Result[]; cost: number }
 }
 
 async function main() {
-  console.log(`shortenAndMatch${OPENAI_SHORTEN ? ` on ${OPENAI_MODEL} (OpenAI)` : " on Sonnet"} — ${CASES.length} cases x ${RUNS} runs, ${GROUPS.length} existing groups`);
+  console.log(`shortenAndMatch on ${MODEL} — ${CASES.length} cases x ${RUNS} runs, ${GROUPS.length} existing groups`);
   console.log(`same: ${CASES.filter((c) => c.expected).length}, near-miss: ${CASES.filter((c) => !c.expected).length}\n`);
 
   let wrongMerges = 0;

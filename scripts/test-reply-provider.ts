@@ -50,16 +50,16 @@ for (const model of TEST_REPLY_MODELS) {
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check(
   "the route chooses the model through the gate",
-  /const experimentModel = (stack \? OPENAI_STACK\.reply : )?testReplyModel\(replyModel, tenant\.settings\);/.test(route)
+  /const experimentModel = testReplyModel\(replyModel, tenant\.settings\) \?\? OPENAI_STACK\.reply;/.test(route)
 );
 check(
   "and calls OpenAI for the reply only on that branch",
-  // Through the OpenAI-only fallback since 2026-11-19 (lib/openai-fallback.ts).
+  // Through the OpenAI-only fallback (lib/openai-fallback.ts); the only reply path since 2026-11-27.
   (route.match(/openAIReply\(/g) ?? []).length === 1 &&
-    /if \(experimentModel\) \{[\s\S]{0,1500}withOpenAIFallback\([\s\S]{0,200}openAIReply\(/.test(route)
+    /withOpenAIFallback\(chain,[\s\S]{0,200}openAIReply\(/.test(route)
 );
-// Since 2026-11-20 Sonnet is the rollback (MODEL_PROVIDER=anthropic), not the default.
-check("Sonnet stays available for the rollback", /const CHAT_MODEL = "claude-sonnet-4-6";/.test(route));
+// No Sonnet since the Anthropic SDK was removed (2026-11-27).
+check("no Claude model is named anywhere in the route", !/claude-/.test(route));
 
 // ── 2. The mapping ───────────────────────────────────────────────────
 console.log("\n--- the OpenAI request carries exactly what Sonnet is sent ---");
@@ -121,12 +121,12 @@ check(`no combination on a non-test tenant selects an extraction model (${realTe
 check("a test tenant that asks for gpt-6-luna gets it", testExtractionModel("gpt-6-luna", { is_test: true }) === "gpt-6-luna");
 check("a test tenant asking for an unlisted model gets the default", testExtractionModel("gpt-4o", { is_test: true }) === null);
 check(
-  "the route passes extraction a model only through the gate",
-  /testExtractionModel\(extractionModel, tenant\.settings\)/.test(route) && (route.match(/callLeadExtractionOpenAI\(/g) ?? []).length === 1
+  "the route extracts on OPENAI_STACK.extraction, or a test tenant's experiment model",
+  /testExtractionModel\(extractionModel, tenant\.settings\) \?\? OPENAI_STACK\.extraction/.test(route) && (route.match(/callLeadExtraction\(/g) ?? []).length === 1
 );
 check(
-  "and records the provider that actually ran",
-  /provider: experimentModel \? "openai" : "anthropic",/.test(route) && /model: experimentModel \?\? LEAD_EXTRACTION_MODEL,/.test(route)
+  "and records the model that actually ran, as OpenAI",
+  /callType: "lead_extraction",\s*provider: "openai",\s*model,/.test(route)
 );
 
 console.log("\n--- extraction: OpenAI reads exactly what Sonnet reads ---");
@@ -151,8 +151,8 @@ check(
 );
 const extractionSrc = readFileSync(join(__dirname, "..", "lib", "lead-extraction.ts"), "utf8");
 check(
-  "OpenAI's contact digits are normalised exactly like Sonnet's",
-  (extractionSrc.match(/extracted: normaliseContactDigits\(JSON\.parse\(jsonText\)\)/g) ?? []).length === 2
+  "the extraction's contact digits are normalised to ASCII",
+  (extractionSrc.match(/extracted: normaliseContactDigits\(JSON\.parse\(jsonText\)\)/g) ?? []).length === 1
 );
 
 if (bad > 0) {

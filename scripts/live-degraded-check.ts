@@ -2,7 +2,10 @@
 //
 // Point this at a server started with a deliberately broken key:
 //
-//   ANTHROPIC_API_KEY=sk-ant-invalid npx next dev --port 3100
+//   OPENAI_API_KEY=sk-invalid npx next dev --port 3100
+//
+// (OPENAI_API_KEY since every model call moved to OpenAI; it was the
+// Anthropic key when this was written.)
 //   BASE_URL=http://localhost:3100 DOTENV_CONFIG_PATH=.env.local \
 //     npx tsx -r dotenv/config scripts/live-degraded-check.ts
 //

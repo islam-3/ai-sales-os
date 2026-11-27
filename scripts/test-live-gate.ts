@@ -11,9 +11,10 @@
 // failed. So this sweep makes it a check.
 //
 // ── The rule ──────────────────────────────────────────────────────────
-// A model is reachable through MODEL_CLIENTS below: the Anthropic and
-// OpenAI SDKs, the two lib files that construct them, and the chat
-// client, whose say() makes production spend on every turn.
+// A model is reachable through MODEL_CLIENTS below: the OpenAI SDK, the
+// lib file that constructs it, and the chat client, whose say() makes
+// production spend on every turn. (The Anthropic SDK and lib/anthropic.ts
+// were here until they were removed on 2026-11-27.)
 //
 //   1. No test- script may reach one through STATIC imports, followed
 //      transitively through lib/. A static import runs at load time, so
@@ -36,10 +37,8 @@ const ROOT = join(__dirname, "..");
 const SELF = "scripts/test-live-gate.ts";
 
 const MODEL_CLIENTS = new Set([
-  "lib/anthropic.ts",
   "lib/openai.ts",
   "scripts/_chat-client.ts",
-  "pkg:@anthropic-ai/sdk",
   "pkg:openai",
 ]);
 
@@ -57,18 +56,18 @@ const GATE = /process\.env\.LIVE\s*[!=]==\s*["']1["']/;
 const EXCEPTIONS: Record<string, { reason: string; holds: () => string | null }> = {
   "scripts/test-capture-cap.ts": {
     reason:
-      "reaches lib/openai through capture-unanswered -> embeddings, but injects a fake Anthropic " +
+      "reaches lib/openai through capture-unanswered -> embeddings, but injects a fake OpenAI " +
       "client that always answers 'answered', so capture returns at the judge before the " +
       "shortening call or any embedding. The fake throws if the shortening call runs.",
     holds: () => {
       const test = readFileSync(join(ROOT, "scripts/test-capture-cap.ts"), "utf8");
       const capture = readFileSync(join(ROOT, "lib/capture-unanswered.ts"), "utf8");
-      if (!/anthropic:\s*anthropic as never/.test(test)) return "no longer injects the fake Anthropic client";
+      if (!/openai:\s*openai as never/.test(test)) return "no longer injects the fake OpenAI client";
       if (!/the rewrite should not run on an answered verdict/.test(test)) return "the fake no longer throws on the rewrite";
       const judge = capture.indexOf("judgeAnswerGap(");
       const early = capture.indexOf('if (verdict.answered) return "answered";');
       const firstEmbed = capture.indexOf("generateEmbedding(");
-      const firstShorten = capture.indexOf("shortenAndMatch(anthropic");
+      const firstShorten = capture.indexOf("shortenAndMatch(openai");
       if (judge < 0 || early < 0) return "capture no longer returns early on an answered verdict";
       if (!(judge < early && early < firstEmbed && early < firstShorten)) {
         return "capture now embeds or shortens before it can return on an answered verdict";
@@ -212,7 +211,7 @@ for (const file of scripts) {
 check(
   `the sweep finds at least one gated script (found ${lazy})`,
   lazy > 0,
-  "test-no-images.ts loads lib/anthropic lazily; if that is not found, the parser is broken"
+  "test-no-images.ts loads lib/openai lazily; if that is not found, the parser is broken"
 );
 
 if (bad > 0) {

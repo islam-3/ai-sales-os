@@ -21,21 +21,16 @@
 
 import { supabaseServer } from "../lib/supabase-server";
 import { isTestTenant, refusalMessage, TEST_TENANT_SLUG } from "../lib/test-tenant";
-import { anthropic } from "../lib/anthropic";
-import { judgeAnswerGap, judgeAnswerGapOpenAI, type AnswerGapVerdict, type KnowledgeForJudge } from "../lib/answer-gap";
+import { ANSWER_GAP_MODEL, judgeAnswerGap, type AnswerGapVerdict, type KnowledgeForJudge } from "../lib/answer-gap";
 import { calculateCostUsd } from "../lib/ai-pricing";
 
-// JUDGE_PROVIDER=openai runs judgeAnswerGapOpenAI (JUDGE_MODEL, default
-// gpt-6.1-terra) on the same cases and knowledge; default is Sonnet.
-const OPENAI_JUDGE = process.env.JUDGE_PROVIDER === "openai";
-const OPENAI_MODEL = process.env.JUDGE_MODEL ?? "gpt-6.1-terra";
+// JUDGE_MODEL overrides the judge's model (default ANSWER_GAP_MODEL).
+const MODEL = process.env.JUDGE_MODEL ?? ANSWER_GAP_MODEL;
 let judgeCost = 0;
 async function judge(question: string, knowledge: KnowledgeForJudge[]): Promise<AnswerGapVerdict> {
-  const v = OPENAI_JUDGE
-    ? await judgeAnswerGapOpenAI((await import("../lib/openai")).openai, question, knowledge, OPENAI_MODEL, "answer-gap-test-clinic")
-    : await judgeAnswerGap(anthropic, question, knowledge);
+  const v = await judgeAnswerGap((await import("../lib/openai")).openai, question, knowledge, MODEL, "answer-gap-test-clinic");
   if (v.usage) {
-    judgeCost += calculateCostUsd(OPENAI_JUDGE ? OPENAI_MODEL : "claude-sonnet-4-6", {
+    judgeCost += calculateCostUsd(MODEL, {
       inputTokens: v.usage.input, outputTokens: v.usage.output, cacheReadInputTokens: v.usage.cacheRead, cacheWriteInputTokens: v.usage.cacheWrite,
     });
   }
@@ -183,7 +178,7 @@ async function main() {
     `\n  ${total.fp === 0 ? "ZERO false gaps" : `${total.fp} FALSE GAPS — not shippable`}` +
       `, recall ${pct(s.recall)} against a floor of 50%`
   );
-  console.log(`  judge: ${OPENAI_JUDGE ? `${OPENAI_MODEL} (OpenAI)` : "Sonnet (Anthropic)"}   cost ${judgeCost.toFixed(4)}`);
+  console.log(`  judge: ${MODEL}   cost ${judgeCost.toFixed(4)}`);
   if (total.fp > 0 || (s.recall ?? 0) < 0.5) process.exitCode = 1;
 }
 

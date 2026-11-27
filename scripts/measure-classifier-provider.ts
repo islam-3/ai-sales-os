@@ -25,7 +25,13 @@ import { calculateCostUsd } from "../lib/ai-pricing";
 
 const RUNS = Number(process.env.RUNS ?? 2);
 const MODELS = (process.env.ONLY_MODELS ?? "gpt-6-luna,gpt-6.1-terra").split(",");
-const HAIKU_LATENCY = Number(process.env.HAIKU_LATENCY ?? 20);
+/**
+ * Haiku's p95 latency from the same machine, 1,286 ms over 20 calls,
+ * logged in docs/classifier-openai-2026-11-18.log. Haiku can no longer be
+ * called (the Anthropic SDK was removed on 2026-11-27), so the bar uses
+ * the logged figure.
+ */
+const HAIKU_P95_MS = 1286;
 const OLD_KEYS = ["accepts_offer", "direct_request", "hesitation", "impatience", "asking_for_information"] as const;
 type Key = keyof Signals;
 
@@ -57,12 +63,11 @@ const p50 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length
 
 async function main() {
   if (process.env.LIVE !== "1") {
-    console.log(`(skipped: paid, ${RUNS * CASES.length} calls per OpenAI model (${MODELS.join(", ")}) + ${HAIKU_LATENCY} Haiku — set LIVE=1 after stating the cost)`);
+    console.log(`(skipped: paid, ${RUNS * CASES.length} calls per OpenAI model (${MODELS.join(", ")}) — set LIVE=1 after stating the cost)`);
     return;
   }
   const { openai } = await import("../lib/openai");
-  const { anthropic } = await import("../lib/anthropic");
-  const { SIGNAL_MODEL, SIGNAL_PROMPT, classifySignalsOpenAI } = await import("../lib/visitor-signals");
+  const { classifySignalsOpenAI } = await import("../lib/visitor-signals");
 
   if (process.env.MEASURE_ONE === "1") {
     for (const m of MODELS) {
@@ -73,20 +78,9 @@ async function main() {
     return;
   }
 
-  // Haiku latency, same machine, same moment.
-  const haikuMs: number[] = [];
-  let haikuCost = 0;
-  for (let i = 0; i < HAIKU_LATENCY; i++) {
-    const c = CASES[(i * 7) % CASES.length];
-    const t0 = Date.now();
-    const res = await anthropic.messages.create({ model: SIGNAL_MODEL, max_tokens: 200, system: SIGNAL_PROMPT, messages: [{ role: "user", content: userText(c) }] });
-    haikuMs.push(Date.now() - t0);
-    haikuCost += calculateCostUsd(SIGNAL_MODEL, { inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens });
-  }
-  console.log(`Haiku latency, ${HAIKU_LATENCY} calls from here: p50 ${p50(haikuMs)} ms, p95 ${p95(haikuMs)} ms ($${haikuCost.toFixed(4)})`);
 
   const existing = CASES.filter((c) => !PRICE_CASES.includes(c));
-  let total = haikuCost;
+  let total = 0;
   let allPass = true;
   for (const m of MODELS) {
     const keys = new Map<Key, Tally>();
@@ -133,9 +127,9 @@ async function main() {
       console.log(`${k.padEnd(24)} ${pct(h.p)} / ${pct(h.r)}    ${pct(prec(t))} / ${pct(rec(t))}    ${ok ? "yes" : "NO"}   tp=${t.tp} fp=${t.fp} fn=${t.fn}`);
     }
     for (const [klass, t] of Array.from(priceByClass)) console.log(`  price ${klass.padEnd(9)} ${pct(prec(t))} / ${pct(rec(t))}  fp=${t.fp} fn=${t.fn}`);
-    const latencyOk = p95(ms) <= p95(haikuMs) + 300;
+    const latencyOk = p95(ms) <= HAIKU_P95_MS + 300;
     if (!latencyOk) pass = false;
-    console.log(`latency p50 ${p50(ms)} ms, p95 ${p95(ms)} ms (Haiku here p95 ${p95(haikuMs)} ms; bar ${p95(haikuMs) + 300}) ${latencyOk ? "yes" : "NO"}`);
+    console.log(`latency p50 ${p50(ms)} ms, p95 ${p95(ms)} ms (Haiku's logged p95 ${HAIKU_P95_MS} ms; bar ${HAIKU_P95_MS + 300}) ${latencyOk ? "yes" : "NO"}`);
     console.log(`failed calls ${failures}   cost $${cost.toFixed(4)} ($${(cost / (RUNS * CASES.length)).toFixed(6)} a call)   ${pass ? "PASS" : "FAIL"}`);
     if (mistakes.length) {
       console.log("disagreements (check the LABEL first):");

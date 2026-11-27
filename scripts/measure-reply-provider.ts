@@ -1,22 +1,23 @@
-// Can a cheaper OpenAI model write the chat REPLY as well as Sonnet?
+// How do the reply models compare, on the smoke conversations?
 //
 //   LIVE=1 BASE_URL=http://localhost:3100 DOTENV_CONFIG_PATH=.env.local \
 //     npx tsx -r dotenv/config scripts/measure-reply-provider.ts
 //
 // PAID. State the cost and get a yes before setting LIVE=1. Default run:
-// the six smoke-test conversations x 2 arms (Sonnet, REPLY_MODEL) x 2
-// runs = 24 conversations of 7 turns, plus a Sonnet dialect judgement of
-// every reply.
+// the six smoke-test conversations x each REPLY_MODELS arm x 2 runs, 7
+// turns each, plus a dialect judgement of every reply (judgeDialect).
+// One gpt-6.1-terra conversation measured $0.025 on 2026-11-19.
 //
 // Only the REPLY changes between arms. Classifier, lead extraction and
 // coverage run exactly as in production. Capture is skipped, as in the
 // smoke test, so the dashboard does not fill with our own questions.
 //
-// The switch is honoured only on a test tenant (testReplyModel in
-// lib/test-tenant.ts). The first OpenAI turn is checked against
+// The model switch is honoured only on a test tenant (testReplyModel in
+// lib/test-tenant.ts). The first turn of each arm is checked against
 // usage_events before anything else is spent, so a server that ignores
-// the switch stops the run instead of producing a Sonnet-vs-Sonnet
-// comparison that looks like a result.
+// the switch stops the run instead of reporting the wrong model.
+// Sonnet's arm was removed with the Anthropic SDK (2026-11-27); its runs
+// are in docs/reply-provider-2026-11-08.md and later.
 //
 // Writes docs/reply-provider-<date>.md: the summary, then both
 // transcripts side by side for reading.
@@ -35,21 +36,15 @@ import { replyDensity, isOverloaded } from "../lib/reply-density";
 import { shapeOf } from "../lib/conversation-state";
 import { TEST_REPLY_MODELS } from "../lib/test-tenant";
 
-/** OpenAI arms, comma-separated. Sonnet is always the first arm. */
+/** The arms, comma-separated OpenAI models. */
 const MODELS = (process.env.REPLY_MODELS ?? process.env.REPLY_MODEL ?? "gpt-6.1-terra").split(",").map((m) => m.trim()).filter(Boolean);
 const RUNS = Number(process.env.RUNS ?? 2);
-// SKIP_SONNET=1 runs only the OpenAI arm(s), when Sonnet's side comes
-// from stored production conversations instead (measure-reply-specifics).
-// EXTRACTION_MODEL puts lead extraction on that model too: it runs after
-// the reply, so it does not change the reply, and it saves the Sonnet
-// extraction calls. MEASURE_ONE=1 makes one turn on the first OpenAI arm
-// and prints what it cost, from usage_events.
-const SKIP_SONNET = process.env.SKIP_SONNET === "1";
+// EXTRACTION_MODEL puts lead extraction on another model for the run
+// (it runs after the reply, so it does not change the reply).
+// MEASURE_ONE=1 makes one turn on the first arm and prints what it cost,
+// from usage_events.
 const EXTRACTION_MODEL = process.env.EXTRACTION_MODEL;
-// OPENAI_STACK=1 asks the route to put every call on OpenAI (testOpenAIStack,
-// test tenants only), and the report counts any Anthropic call left.
-const OPENAI_STACK = process.env.OPENAI_STACK === "1";
-const ARMS: { label: string; model?: string }[] = [...(SKIP_SONNET ? [] : [{ label: "sonnet" }]), ...MODELS.map((m) => ({ label: m, model: m }))];
+const ARMS: { label: string; model: string }[] = MODELS.map((m) => ({ label: m, model: m }));
 const HESITATION_MAX_RATIO = 0.6;
 const PAUSE_MS = 1500;
 
@@ -105,7 +100,7 @@ async function main() {
   for (const m of MODELS) if (!(TEST_REPLY_MODELS as readonly string[]).includes(m)) throw new Error(`${m} is not allowlisted`);
   const { openai } = await import("../lib/openai");
   // The judge runs on OpenAI (gpt-6.1-terra), validated 48/48 on 2026-11-18.
-  const { judgeDialectOpenAI } = await import("../lib/dialect-judge");
+  const { judgeDialect } = await import("../lib/dialect-judge");
   const { supabaseServer: s } = await import("../lib/supabase-server");
   const businessForScript = await loadBusinessForScript(SLUG);
 
@@ -115,7 +110,7 @@ async function main() {
     const r = await say(sid, CASES[0].turns[0], SLUG, {
       skipCapture: true, includeSignals: true, replyModel: arm.model,
       ...(EXTRACTION_MODEL && { extractionModel: EXTRACTION_MODEL }),
-      ...(OPENAI_STACK && { openaiStack: true }),
+      
     });
     await pause(12000);
     const { data } = await s.from("usage_events").select("call_type, provider, model, cost_usd").eq("session_id", sid);
@@ -143,7 +138,7 @@ async function main() {
               includeSignals: true,
               ...(arm.model && { replyModel: arm.model }),
               ...(arm.model && EXTRACTION_MODEL && { extractionModel: EXTRACTION_MODEL }),
-              ...(arm.model && OPENAI_STACK && { openaiStack: true }),
+              
             });
           } catch (error) {
             conv.turns.push({ visitor: c.turns[i], reply: "", failed: String((error as Error).message).slice(0, 120) });
@@ -190,7 +185,7 @@ async function main() {
         // Dialect: every reply, against the variety the visitor wrote in.
         for (const t of conv.turns) {
           if (!t.reply) continue;
-          const v = await judgeDialectOpenAI(openai, varietyOf(c), t.reply);
+          const v = await judgeDialect(openai, varietyOf(c), t.reply);
           if (v.failed) conv.dialect.failed++;
           else {
             conv.dialect.judged++;
@@ -218,7 +213,7 @@ async function main() {
   const sessionsPath = join(__dirname, "..", "docs", process.env.SESSIONS_FILE ?? `reply-provider-${new Date().toISOString().slice(0, 10)}.sessions.json`);
   // Under the OpenAI stack: no Anthropic call may remain, and the
   // classifier's time per turn is kept for the latency bar.
-  if (OPENAI_STACK) {
+  {
     const { data: rows } = await s.from("usage_events").select("provider, call_type, model").in("session_id", conversations.map((c) => c.sessionId));
     const anthropicRows = (rows ?? []).filter((r) => r.provider !== "openai");
     const ms = conversations.flatMap((c) => c.turns.map((t) => t.classifierMs).filter((x): x is number => typeof x === "number")).sort((a, b) => a - b);
@@ -281,7 +276,7 @@ function writeReport(conversations: Conversation[]) {
   const byArm = (arm: string, run?: number) => conversations.filter((c) => c.arm === arm && (run === undefined || c.run === run));
   const pct = (n: number, d: number) => `${n}/${d}${d ? ` (${Math.round((100 * n) / d)}%)` : ""}`;
 
-  lines.push(`# Reply provider: Sonnet vs ${MODELS.join(" vs ")}, ${date}`, "");
+  lines.push(`# Reply models: ${MODELS.join(" vs ")}, ${date}`, "");
   lines.push(`Six smoke-test conversations × ${RUNS} runs per arm, on test-clinic. Only the reply model differs.`, "");
   const rows: [string, (m: ReturnType<typeof metrics>) => string][] = [
     ["Hard failures (smoke checks)", (m) => `${m.hardFailures} in ${m.conversationsWithHardFailure}/${m.conversations} conv.`],
@@ -328,7 +323,7 @@ function writeReport(conversations: Conversation[]) {
     }
     lines.push("");
   }
-  const mismatched = conversations.filter((c) => c.replyModels.length !== 1 || c.replyModels[0] !== (ARMS.find((a) => a.label === c.arm)!.model ?? "claude-sonnet-4-6"));
+  const mismatched = conversations.filter((c) => c.replyModels.length !== 1 || c.replyModels[0] !== ARMS.find((a) => a.label === c.arm)!.model);
   lines.push(`Reply model recorded per conversation matches its arm: ${mismatched.length === 0 ? "yes, all" : `NO for ${mismatched.length}`}.`, "");
   const markers = (arm: string) => byArm(arm).flatMap((c) => c.dialect.markers);
   for (const a of arms) if (markers(a).length) lines.push(`Dialect markers flagged for ${a}: ${markers(a).slice(0, 30).join(", ")}`, "");

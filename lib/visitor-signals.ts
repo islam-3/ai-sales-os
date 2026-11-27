@@ -25,7 +25,7 @@
 // which is to say: the assistant still answers, it is just less sharp.
 // That is a far better trade than a visitor watching a spinner.
 
-import { anthropic } from "./anthropic";
+import { openai } from "./openai";
 import { recordUsage } from "./usage";
 import type OpenAI from "openai";
 import type { TokenCounts } from "./ai-pricing";
@@ -121,7 +121,8 @@ export function signalsAvailable(signals: VisitorSignals): boolean {
   return signals !== NO_SIGNALS;
 }
 
-export const SIGNAL_MODEL = "claude-haiku-4-5-20251001";
+/** OpenAI only since 2026-11-27 (Haiku before 2026-11-20). */
+export const SIGNAL_MODEL = "gpt-6-luna";
 
 /**
  * How long a visitor may wait for this, counted from the start of the
@@ -315,96 +316,16 @@ let warnedAboutFailure = false;
 /**
  * Reads the signals, or gives up.
  *
- * NEVER throws and never returns a partial answer. On a timeout, a
- * malformed response, a missing key or any error at all, every signal
- * reads false and the reply still goes out — the assistant simply behaves
- * as it did for every non-English visitor before this existed.
- *
- * False is the safe direction for both live signals. False hesitation
- * means coverage is still checked and the close still held, rather than a
- * lead let go because we thought they were stepping back; false
- * impatience means no special handling, which is the ordinary path.
+ * NEVER throws and never returns a partial answer: on a timeout, a
+ * malformed response or any error, every signal reads false and the reply
+ * still goes out. On SIGNAL_MODEL (OpenAI), budgeted from the start of the
+ * turn and metered: see readVisitorSignalsOpenAI below.
  */
 export async function readVisitorSignals(
   message: string,
-  options: {
-    budgetMs?: number;
-    startedAt?: number;
-    /**
-     * Who to bill this call to.
-     *
-     * Optional only because the eval harness calls this outside any
-     * request and has no tenant. In the chat route it is always
-     * supplied — without it this call is invisible to the cost
-     * breakdown in README.md, which is how it went unmetered for
-     * months while running on every single turn.
-     */
-     meter?: { tenantId: string; sessionId: string };
-  } = {}
+  options: { budgetMs?: number; startedAt?: number; meter?: { tenantId: string; sessionId: string } } = {}
 ): Promise<VisitorSignals> {
-  const budget = options.budgetMs ?? SIGNAL_BUDGET_MS;
-  const startedAt = options.startedAt ?? Date.now();
-  const remaining = budget - (Date.now() - startedAt);
-  if (remaining <= 0) return NO_SIGNALS;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), remaining);
-
-  try {
-    const res = await anthropic.messages.create(
-      {
-        model: SIGNAL_MODEL,
-        max_tokens: 150,
-        system: SIGNAL_PROMPT,
-        messages: [{ role: "user", content: message }],
-      },
-      { signal: controller.signal }
-    );
-
-    // Recorded before parsing, because a call that returned unparseable
-    // JSON was still billed. Not awaited — the visitor is waiting on
-    // this one, it sits on the critical path, and recordUsage never
-    // rejects.
-    if (options.meter) {
-      void recordUsage({
-        tenantId: options.meter.tenantId,
-        sessionId: options.meter.sessionId,
-        callType: "visitor_signals",
-        provider: "anthropic",
-        model: SIGNAL_MODEL,
-        tokens: {
-          inputTokens: res.usage.input_tokens,
-          outputTokens: res.usage.output_tokens,
-          cacheReadInputTokens: res.usage.cache_read_input_tokens ?? 0,
-          cacheWriteInputTokens: res.usage.cache_creation_input_tokens ?? 0,
-        },
-      });
-    }
-
-    const block = res.content.find((b) => b.type === "text");
-    const parsed = JSON.parse(
-      firstJsonObject(block?.type === "text" ? block.text : "")
-    ) as Record<string, unknown>;
-    return {
-      direct_request: parsed.direct_request === true,
-      accepts_offer: parsed.accepts_offer === true,
-      hesitation: parsed.hesitation === true,
-      impatience: parsed.impatience === true,
-      asking_for_information: parsed.asking_for_information === true,
-      asks_about_price: parsed.asks_about_price === true,
-    };
-  } catch (error) {
-    // Once per instance. A degraded classifier looks exactly like a
-    // quiet assistant, so it has to say something; a line per request
-    // would bury the logs it is trying to draw attention to.
-    if (!warnedAboutFailure) {
-      warnedAboutFailure = true;
-      console.warn("[signals] unavailable, continuing without:", String((error as Error)?.message).slice(0, 120));
-    }
-    return NO_SIGNALS;
-  } finally {
-    clearTimeout(timer);
-  }
+  return readVisitorSignalsOpenAI(openai, SIGNAL_MODEL, message, options);
 }
 
 /**

@@ -20,7 +20,6 @@
 // conversational. A judge asked a vague question gives a vague answer and
 // the vagueness arrives as a number.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 
 export const DIALECT_JUDGE_PROMPT = `You are checking whether a business's chat assistant wrote in the same regional variety of a language as its visitor.
@@ -97,38 +96,6 @@ function verdictFrom(text: string): DialectVerdict {
   };
 }
 
-/**
- * Judges one reply.
- *
- * A judge that cannot be reached returns failed, never a pass. A silent
- * judge turning every run green is the worst thing a measurement can do,
- * and this project has already shipped one check that did exactly that.
- */
-export async function judgeDialect(
-  client: Anthropic,
-  variety: string,
-  reply: string,
-  model = process.env.JUDGE_MODEL ?? "claude-sonnet-4-6"
-): Promise<DialectVerdict> {
-  try {
-    const res = await client.messages.create({
-      model,
-      max_tokens: 500,
-      system: DIALECT_JUDGE_PROMPT,
-      messages: [{ role: "user", content: `VISITOR'S VARIETY: ${variety}\n\nREPLY:\n${reply}` }],
-    });
-    const block = res.content.find((b) => b.type === "text");
-    return verdictFrom(block?.type === "text" ? block.text : "");
-  } catch (error) {
-    return {
-      introduced: false,
-      otherVariety: "",
-      markers: [],
-      note: String((error as Error).message).slice(0, 120),
-      failed: true,
-    };
-  }
-}
 
 /**
  * The same judge on OpenAI: the same prompt, the same input, the verdict
@@ -136,7 +103,7 @@ export async function judgeDialect(
  * Sonnet judge, which runs without thinking. Fails the same way: a judge
  * that cannot be reached returns failed, never a pass.
  */
-export async function judgeDialectOpenAI(
+export async function judgeDialect(
   client: OpenAI,
   variety: string,
   reply: string,

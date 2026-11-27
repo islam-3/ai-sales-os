@@ -82,10 +82,11 @@ check(
 
 // ── 3. Cacheable ─────────────────────────────────────────────────────
 console.log("\n--- the transcript can be cached turn by turn ---");
-check(
-  "the breakpoint is on the last block only",
-  blocks.filter((b) => b.cache_control).length === 1 && Boolean(blocks[blocks.length - 1].cache_control)
-);
+// OpenAI caches the longest stable prefix by itself; the request sends
+// one input message per block (toOpenAIExtractionInput), so all this
+// needs is one block per turn, and no explicit cache marker, which read
+// the cache 0% of the time (docs/extraction-cache-2026-11-18.md).
+check("one block per turn, and no explicit cache marker", blocks.length === finalTurns.length && blocks.every((b) => !("cache_control" in b)));
 
 // Simulate three turns of a conversation, storing what the route stores,
 // and check each call's blocks begin with the previous call's.
@@ -133,7 +134,7 @@ check(
 // (docs/extraction-truncation-2026-11-17.md).
 console.log("\n--- room to finish, on every provider ---");
 const extractionSrc = readFileSync(join(__dirname, "..", "lib", "lead-extraction.ts"), "utf8");
-check("both providers use the one shared limit", /max_tokens: LEAD_EXTRACTION_MAX_TOKENS,/.test(extractionSrc) && /max_output_tokens: LEAD_EXTRACTION_MAX_TOKENS,/.test(extractionSrc));
+check("the extraction call uses the one shared limit", /max_output_tokens: LEAD_EXTRACTION_MAX_TOKENS,/.test(extractionSrc));
 check("no extraction call carries its own number", !/max_(?:output_)?tokens: \d+/.test(extractionSrc));
 check("the limit leaves room above the 512 that cut a lead off", LEAD_EXTRACTION_MAX_TOKENS >= 1024, String(LEAD_EXTRACTION_MAX_TOKENS));
 check(
@@ -149,9 +150,8 @@ check("the schema has exactly the prompt's fields", promptKeys.join() === schema
 check("every field is required, and none other allowed", (LEAD_EXTRACTION_SCHEMA.required as readonly string[]).join() === schemaKeys.join() && LEAD_EXTRACTION_SCHEMA.additionalProperties === false);
 check("every field may be null", Object.values(LEAD_EXTRACTION_SCHEMA.properties).every((v) => (v.type as readonly string[]).includes("null")));
 check(
-  "both providers enforce it",
-  /output_config: \{ format: \{ type: "json_schema", schema: LEAD_EXTRACTION_SCHEMA \} \}/.test(extractionSrc) &&
-    /text: \{ format: \{ type: "json_schema", name: "lead", schema: LEAD_EXTRACTION_SCHEMA, strict: true \} \}/.test(extractionSrc)
+  "the extraction call enforces it (strict JSON schema)",
+  /text: \{ format: \{ type: "json_schema", name: "lead", schema: LEAD_EXTRACTION_SCHEMA, strict: true \} \}/.test(extractionSrc)
 );
 const turkish = buildLeadExtractionPrompt("Turkish");
 check("a duration written in words is translated, digits are kept", /wrote out in WORDS/.test(turkish) && /exactly as in the transcript, with the same digits/.test(turkish));

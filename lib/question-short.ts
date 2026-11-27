@@ -24,12 +24,11 @@
 // run or an address marker is rejected and the ask is stored with a
 // flagged fallback. See shortenAndMatch below.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { openAIUsageToTokens } from "./reply-openai";
 
 /** Same model as the judge, for the same reason: this text is shown to owners. */
-export const SHORTEN_MODEL = process.env.SHORTEN_MODEL ?? "claude-sonnet-4-6";
+export const SHORTEN_MODEL = process.env.SHORTEN_MODEL ?? "gpt-6.1-terra";
 
 /**
  * A question is a question. Anything much longer than this came back as
@@ -166,59 +165,17 @@ function matchedFrom(raw: string, groups: { id: string; title: string }[], usage
   return { text, usage, groupId: group?.id ?? null, matchRaw };
 }
 
-/**
- * Shortens a question and picks its group in the same call.
- *
- * Never throws. The group ids shown to the model are positional (g1,
- * g2, …) and mapped back here, so a model that garbles a uuid cannot
- * land a question in a group nobody chose. An id not in the list, or a
- * reply that cannot be read, is "new": the failure direction is a
- * duplicate line, never a hidden one.
- */
-export async function shortenAndMatch(
-  client: Anthropic,
-  question: string,
-  teamLanguage: string,
-  groups: { id: string; title: string }[],
-  model = SHORTEN_MODEL
-): Promise<MatchedQuestion> {
-  const list = groupList(groups);
-
-  try {
-    const res = await client.messages.create({
-      model,
-      max_tokens: 200,
-      system: `${MATCH_PROMPT}\n\nWrite it in: ${teamLanguage}`,
-      messages: [
-        {
-          role: "user",
-          content: `Questions already on the dashboard:\n${list}\n\nCustomer's question:\n${question}`,
-        },
-      ],
-    });
-
-    const block = res.content.find((b) => b.type === "text");
-    return matchedFrom(block?.type === "text" ? block.text.trim() : "", groups, { input: res.usage.input_tokens, output: res.usage.output_tokens });
-  } catch (error) {
-    return {
-      text: "A question we could not summarise — open the conversation",
-      rejected: true,
-      reason: String((error as Error).message).slice(0, 120),
-      groupId: null,
-    };
-  }
-}
 
 // ── The same call on OpenAI ──────────────────────────────────────────
 // MEASUREMENT ONLY for now: nothing on the capture path calls this. Same
 // prompt and input, same reading and code checks (matchedFrom). Fails the
 // same way: the flagged fallback line, never a merge.
-export async function shortenAndMatchOpenAI(
+export async function shortenAndMatch(
   client: OpenAI,
   question: string,
   teamLanguage: string,
   groups: { id: string; title: string }[],
-  model: string
+  model: string = SHORTEN_MODEL
 ): Promise<MatchedQuestion> {
   try {
     const res = await client.responses.create({

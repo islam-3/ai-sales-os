@@ -169,7 +169,7 @@ const routeSrc = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf
 const extractionSrc = readFileSync(join(process.cwd(), "lib/lead-extraction.ts"), "utf8");
 check(
   "the extractor is handed the transcript unchanged",
-  /messages: \[\{ role: "user", content: transcriptBlocks\(turns\) \}\]/.test(extractionSrc) &&
+  /parts: transcriptBlocks\(turns\)\.map\(\(b\) => \(\{ type: "input_text" as const, text: b\.text \}\)\)/.test(extractionSrc) &&
     /`\$\{turn\.role === "assistant" \? "Assistant" : "User"\}: \$\{turn\.content\}`/.test(extractionSrc)
 );
 check(

@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic } from "@/lib/anthropic";
 import { openai } from "@/lib/openai";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidSessionId } from "@/lib/constants";
@@ -23,10 +21,10 @@ import { enforceSingleQuestion, stripMarkup } from "@/lib/strip-markup";
 import { untracedFigures } from "@/lib/reply-accuracy";
 import { detectScript, resolveVisitorLanguage } from "@/lib/visitor-language";
 import { resolveLanguageCode } from "@/lib/languages";
-import { NO_SIGNALS, readVisitorSignals, readVisitorSignalsOpenAI, signalsAvailable } from "@/lib/visitor-signals";
+import { NO_SIGNALS, readVisitorSignals, signalsAvailable } from "@/lib/visitor-signals";
 import { parseEmbedding } from "@/lib/vectors";
 import { coverageProbes, relevantDimensions, type ProbeVectors } from "@/lib/coverage-relevance";
-import { readAnsweredDimensions, readAnsweredDimensionsOpenAI } from "@/lib/coverage-answered";
+import { readAnsweredDimensions } from "@/lib/coverage-answered";
 import {
   INTERNAL_STATE_CLOSE,
   INTERNAL_STATE_OPEN,
@@ -36,22 +34,18 @@ import {
 import { safeFallbackFor } from "@/lib/safe-fallback";
 import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
-import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel, type TestReplyModel } from "@/lib/test-tenant";
-import { openAIStackFor } from "@/lib/model-provider";
-import { openAIReply, replyModelChain, toOpenAIReplyRequest } from "@/lib/reply-openai";
+import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
+import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
 import { withOpenAIFallback } from "@/lib/openai-fallback";
 import {
   LEAD_EXTRACTION_MAX_TOKENS,
-  LEAD_EXTRACTION_MODEL,
   callLeadExtraction,
-  callLeadExtractionOpenAI,
   extractionTurns,
   transcriptText,
   type ExtractedLead,
   type TranscriptTurn,
 } from "@/lib/lead-extraction";
 
-const CHAT_MODEL = "claude-sonnet-4-6";
 
 // Lead extraction runs on EVERY visitor turn, with the transcript cached
 // turn by turn. The model, the request and why both look the way they do
@@ -354,11 +348,8 @@ async function extractAndSaveLead(
   language: string,
   /** The visitor's own messages, for deciding what language to route this lead in. */
   visitorMessages: string[],
-  /**
-   * An OpenAI model to extract with instead, for the extraction experiment.
-   * Only ever non-null on a test tenant: see testExtractionModel.
-   */
-  experimentModel: TestReplyModel | null = null
+  /** The OpenAI model to extract with: OPENAI_STACK.extraction, or a test tenant's experiment. */
+  model: string
 ) {
   try {
     // The transcript handed in here is the visitor's words as they typed
@@ -370,11 +361,7 @@ async function extractAndSaveLead(
     // intended follow-up — a lead transcript view with an on-demand,
     // per-message translate action that never writes to storage — not a
     // gap left here by accident.
-    // Sonnet, always, except in the extraction experiment on a test
-    // tenant. Both return the same shape; everything below is the same.
-    const result = experimentModel
-      ? await callLeadExtractionOpenAI(openai, experimentModel, language, turns, sessionId)
-      : await callLeadExtraction(anthropic, language, turns);
+    const result = await callLeadExtraction(openai, model, language, turns, sessionId);
 
     // This whole function already runs after the HTTP response is sent,
     // so awaiting here costs the visitor nothing — and awaiting means the
@@ -382,24 +369,14 @@ async function extractAndSaveLead(
     // Cache reads and writes are recorded apart from plain input: they
     // are billed differently from it, and they are how anyone can see the
     // caching in lib/lead-extraction.ts is actually working.
-    const tokens =
-      "tokens" in result
-        ? result.tokens
-        : result.usage
-          ? {
-              inputTokens: result.usage.input_tokens,
-              outputTokens: result.usage.output_tokens,
-              cacheReadInputTokens: result.usage.cache_read_input_tokens ?? 0,
-              cacheWriteInputTokens: result.usage.cache_creation_input_tokens ?? 0,
-            }
-          : null;
+    const tokens = result.tokens;
     if (tokens) {
       await recordUsage({
         tenantId,
         sessionId,
         callType: "lead_extraction",
-        provider: experimentModel ? "openai" : "anthropic",
-        model: experimentModel ?? LEAD_EXTRACTION_MODEL,
+        provider: "openai",
+        model,
         tokens,
       });
     }
@@ -600,7 +577,7 @@ async function degradedReply(body: Record<string, unknown>): Promise<string> {
 }
 
 async function handleChat(body: Record<string, unknown>) {
-  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, openaiStack, fallbackDrill } =
+  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill } =
     body as {
       message?: unknown;
       photoPath?: unknown;
@@ -615,8 +592,6 @@ async function handleChat(body: Record<string, unknown>) {
       replyModel?: unknown;
       /** Extraction experiment only. Ignored unless the tenant is a test tenant. */
       extractionModel?: unknown;
-      /** Every call on OpenAI (testOpenAIStack). Matters only under the rollback, and only on a test tenant. */
-      openaiStack?: unknown;
       /** A live drill of the reply's fallback chain (testFallbackDrill). Test tenants only. */
       fallbackDrill?: unknown;
     };
@@ -666,17 +641,12 @@ async function handleChat(body: Record<string, unknown>) {
   // counted from this moment, so a slow call is abandoned rather than
   // added to what the visitor waits.
   const turnStartedAt = Date.now();
-  // Every model call on OpenAI, for every tenant (lib/model-provider.ts),
-  // unless the rollback MODEL_PROVIDER=anthropic is set.
-  const stack = openAIStackFor(openaiStack, tenant.settings);
   // How long the classifier took, counted from the start of the turn as
   // its budget is. Reported to test tenants only (testOnlyResponseFields).
   let classifierMs: number | undefined;
   const signalsPromise = (
     trimmedMessage
-      ? stack
-        ? readVisitorSignalsOpenAI(openai, OPENAI_STACK.classifier, trimmedMessage, { startedAt: turnStartedAt, meter: { tenantId, sessionId } })
-        : readVisitorSignals(trimmedMessage, { startedAt: turnStartedAt, meter: { tenantId, sessionId } })
+      ? readVisitorSignals(trimmedMessage, { startedAt: turnStartedAt, meter: { tenantId, sessionId } })
       : Promise.resolve(NO_SIGNALS)
   ).then((result) => {
     classifierMs = Date.now() - turnStartedAt;
@@ -704,7 +674,7 @@ async function handleChat(body: Record<string, unknown>) {
     console.error("Failed to fetch conversation history from Supabase:", historyError);
   }
 
-  const storedMessages: Anthropic.MessageParam[] = (history ?? []).map((row) => ({
+  const storedMessages: ChatMessage[] = (history ?? []).map((row) => ({
     role: row.role === "assistant" ? "assistant" : "user",
     content: row.content,
   }));
@@ -712,7 +682,7 @@ async function handleChat(body: Record<string, unknown>) {
   // On the first turn the greeting isn't in the database yet, so it's
   // prepended here — otherwise the model has no idea it already said
   // hello and opens by greeting the visitor a second time.
-  const priorMessages: Anthropic.MessageParam[] =
+  const priorMessages: ChatMessage[] =
     storedMessages.length === 0 && greeting
       ? [{ role: "assistant", content: greeting }]
       : storedMessages;
@@ -756,11 +726,10 @@ async function handleChat(body: Record<string, unknown>) {
   // RAG block replaces the separator that .join("\n\n") used to add. The
   // model therefore sees exactly the same prompt as before; only the
   // billing changes.
-  const systemBlocks: Anthropic.TextBlockParam[] = [
+  const systemBlocks: PromptBlock[] = [
     {
       type: "text",
       text: staticParts.join("\n\n"),
-      cache_control: { type: "ephemeral" },
     },
   ];
 
@@ -792,10 +761,7 @@ async function handleChat(body: Record<string, unknown>) {
   // given earlier. Started now, while the classifier is still running,
   // so it adds no wait of its own. A failure means no facts this turn.
   const factsQuery =
-    // Only where the facts can be used: under the OpenAI stack. Elsewhere
-    // the embedding was a call made on every turn for nothing (seen in the
-    // production smoke run of 2026-11-20, 7d8989c).
-    stack && trimmedMessage && knowledgeEntries.some((e) => e.embedding)
+    trimmedMessage && knowledgeEntries.some((e) => e.embedding)
       ? generateEmbedding(
           factsQueryText(turnsWithLatest.filter((t) => t.role === "user").map((t) => t.content)),
           tenantId,
@@ -834,16 +800,7 @@ async function handleChat(body: Record<string, unknown>) {
   // never on the visitor's first message (hesitationApplies).
   const hesitating = hesitationApplies(signals.hesitation, turnsWithLatest);
   const coverageWillBeChecked = isNearingClose(turnsWithLatest) && !hesitating;
-  const answeredFor = coverageWillBeChecked && stack
-    ? (await readAnsweredDimensionsOpenAI(
-        openai,
-        OPENAI_STACK.coverage,
-        turnsWithLatest.filter((x) => x.role === "user").map((x) => x.content),
-        turnsWithLatest.filter((x) => x.role === "assistant").map((x) => x.content),
-        (tokens) =>
-          void recordUsage({ tenantId, sessionId, callType: "coverage_answered", provider: "openai", model: OPENAI_STACK.coverage, tokens })
-      )) ?? undefined
-    : coverageWillBeChecked
+  const answeredFor = coverageWillBeChecked
     ? (await readAnsweredDimensions(
         turnsWithLatest.filter((x) => x.role === "user").map((x) => x.content),
         // The assistant's side too, for one key only: whether it has
@@ -873,8 +830,7 @@ async function handleChat(body: Record<string, unknown>) {
   // something (the capture gate's reading), is not stepping back, and has
   // not yet given contact details. Most turns get none.
   const businessFacts =
-    // Measured only on the OpenAI stack so far, so offered only there.
-    stack && shouldJudge(signals) && !hesitating && !hasContactDetails(turnsWithLatest)
+    shouldJudge(signals) && !hesitating && !hasContactDetails(turnsWithLatest)
       ? selectBusinessFacts(
           await factsQuery,
           knowledgeEntries.map((e) => ({ content: e.content, embedding: e.embedding, title: e.title, category: e.category })),
@@ -907,88 +863,48 @@ async function handleChat(body: Record<string, unknown>) {
     });
   }
 
-  const replyMessages: Anthropic.MessageParam[] = [...priorMessages, { role: "user", content: userContent }];
+  const replyMessages: ChatMessage[] = [...priorMessages, { role: "user", content: userContent }];
 
-  // Which model writes the reply. Sonnet, always, except in the provider
-  // experiment, and that only on a test tenant: testReplyModel returns
-  // null for every real tenant whatever the request says. Everything
-  // after this point (the guard, storage, extraction) reads rawReply and
-  // is the same either way.
-  const experimentModel = stack ? OPENAI_STACK.reply : testReplyModel(replyModel, tenant.settings);
-  let rawReply: string;
+  // Which model writes the reply: OPENAI_STACK.reply, or on a test tenant
+  // the provider experiment's choice (testReplyModel is null for every
+  // real tenant whatever the request says).
+  const experimentModel = testReplyModel(replyModel, tenant.settings) ?? OPENAI_STACK.reply;
+  // Retry, then the other OpenAI model, then the safe fallback: an
+  // error thrown from here reaches handleChat's catch, which serves it.
+  const request = toOpenAIReplyRequest(systemBlocks, replyMessages);
+  // The live drill (test tenants only): a 1 ms timeout on the first
+  // attempt, or models that do not exist, so the chain can be watched
+  // doing its job on the deployed route.
+  const drill = testFallbackDrill(fallbackDrill, tenant.settings);
+  const chain = replyModelChain(experimentModel).map((m, i) =>
+    drill === "fallback" || (drill === "second" && i === 0) ? "gpt-drill-no-such-model" : m
+  );
+  let attemptNo = 0;
+  const { value: generated, model: answeredBy, attempts } = await withOpenAIFallback(chain, (model) =>
+    openAIReply(openai, model, request, tenantId, drill === "retry" && attemptNo++ === 0 ? 1 : undefined)
+  );
   // The reply's attempts through the fallback chain, for test tenants.
-  let replyAttempts: unknown[] | undefined;
-  if (experimentModel) {
-    // Retry, then the other OpenAI model, then the safe fallback: an
-    // error thrown from here reaches handleChat's catch, which serves it.
-    const request = toOpenAIReplyRequest(systemBlocks, replyMessages);
-    // The live drill (test tenants only): a 1 ms timeout on the first
-    // attempt, or models that do not exist, so the chain can be watched
-    // doing its job on the deployed route.
-    const drill = testFallbackDrill(fallbackDrill, tenant.settings);
-    const chain = replyModelChain(experimentModel).map((m, i) =>
-      drill === "fallback" || (drill === "second" && i === 0) ? "gpt-drill-no-such-model" : m
-    );
-    let attemptNo = 0;
-    const { value: reply, model: answeredBy, attempts } = await withOpenAIFallback(chain, (model) =>
-      openAIReply(openai, model, request, tenantId, drill === "retry" && attemptNo++ === 0 ? 1 : undefined)
-    );
-    replyAttempts = attempts;
-    if (attempts.length > 1) {
-      console.warn("[chat] reply needed more than one attempt", { sessionId, answeredBy, attempts });
-    }
-    if (reply.tokens) {
-      void recordUsage({
-        tenantId,
-        sessionId,
-        callType: "chat_reply",
-        provider: "openai",
-        model: answeredBy,
-        tokens: reply.tokens,
-      });
-    }
-    if (reply.refused) {
-      return NextResponse.json(
-        { error: "The assistant declined to respond to that message." },
-        { status: 422 }
-      );
-    }
-    rawReply = reply.text;
-  } else {
-    const response = await anthropic.messages.create({
-      model: CHAT_MODEL,
-      max_tokens: 1024,
-      output_config: { effort: "low" },
-      system: systemBlocks,
-      messages: replyMessages,
-    });
-
-    // Recorded before the refusal check below, because a refusal is still a
-    // billed call — excluding it would understate real spend.
+  const replyAttempts: unknown[] = attempts;
+  if (attempts.length > 1) {
+    console.warn("[chat] reply needed more than one attempt", { sessionId, answeredBy, attempts });
+  }
+  if (generated.tokens) {
     void recordUsage({
       tenantId,
       sessionId,
       callType: "chat_reply",
-      provider: "anthropic",
-      model: CHAT_MODEL,
-      tokens: {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-        cacheReadInputTokens: response.usage.cache_read_input_tokens ?? 0,
-        cacheWriteInputTokens: response.usage.cache_creation_input_tokens ?? 0,
-      },
+      provider: "openai",
+      model: answeredBy,
+      tokens: generated.tokens,
     });
-
-    if (response.stop_reason === "refusal") {
-      return NextResponse.json(
-        { error: "The assistant declined to respond to that message." },
-        { status: 422 }
-      );
-    }
-
-    const textBlock = response.content.find((block) => block.type === "text");
-    rawReply = textBlock?.type === "text" ? textBlock.text : "";
   }
+  if (generated.refused) {
+    return NextResponse.json(
+      { error: "The assistant declined to respond to that message." },
+      { status: 422 }
+    );
+  }
+  const rawReply = generated.text;
 
   // The single gate. Everything below — the HTTP response, the stored
   // transcript, the lead extractor — reads one value and nothing else, so
@@ -1151,18 +1067,15 @@ async function handleChat(body: Record<string, unknown>) {
   //
   // The smoke test asks to skip it, and is listened to only on a test
   // tenant — see shouldSkipCapture for why a real tenant ignores it.
-  // The gate that skips an accepted offer (lib/capture-gate.ts) was
-  // measured on Luna only, and ships with the switch to it: outside the
-  // OpenAI stack the classifier's accepts_offer is not consulted.
   if (
     trimmedMessage &&
-    shouldJudge({ ...signals, accepts_offer: stack && signals.accepts_offer }) &&
+    shouldJudge(signals) &&
     !shouldSkipCapture(skipCapture, tenant.settings)
   ) {
     keepAlive(
       captureIfUnanswered({
         supabase: supabaseServer,
-        anthropic,
+        openai,
         tenantId,
         sessionId,
         question: trimmedMessage,
@@ -1196,7 +1109,6 @@ async function handleChat(body: Record<string, unknown>) {
         // the dashboard row so an owner can see that the people asking
         // about price are all writing in Arabic.
         script: detectScript([trimmedMessage]),
-        ...(stack && { openai: { client: openai, judgeModel: OPENAI_STACK.judge, shortenModel: OPENAI_STACK.shorten } }),
       }),
       "captureIfUnanswered"
     );
@@ -1232,7 +1144,7 @@ async function handleChat(body: Record<string, unknown>) {
       leadLanguage(tenant.settings),
       visitorMessages,
       // null on every real tenant: see testExtractionModel.
-      stack ? OPENAI_STACK.extraction : testExtractionModel(extractionModel, tenant.settings)
+      testExtractionModel(extractionModel, tenant.settings) ?? OPENAI_STACK.extraction
     ),
     "extractAndSaveLead"
   );

@@ -114,7 +114,7 @@ async function main() {
       ["yes please", "no row"],
       ["what is your commission?", "no row"],
     ];
-    for (const [t] of turns) await say(sid, t, REALTY_SLUG, { includeSignals: true, openaiStack: true });
+    for (const [t] of turns) await say(sid, t, REALTY_SLUG, { includeSignals: true });
     await new Promise((r) => setTimeout(r, 25000));
     const { data: rows } = await s.from("unanswered_questions").select("question_raw, question_short").eq("session_id", sid);
     const raw = (rows ?? []).map((r) => r.question_raw);

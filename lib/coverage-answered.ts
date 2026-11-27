@@ -25,7 +25,7 @@
 // the visitor is not hesitating, which is a small fraction of turns. It
 // is not on the path of every reply, unlike lib/visitor-signals.ts.
 
-import { anthropic } from "./anthropic";
+import { openai } from "./openai";
 import { recordUsage } from "./usage";
 import type OpenAI from "openai";
 import type { TokenCounts } from "./ai-pricing";
@@ -33,7 +33,8 @@ import { openAIUsageToTokens } from "./reply-openai";
 
 export type AnsweredDimensions = Set<string>;
 
-const MODEL = "claude-haiku-4-5-20251001";
+/** OpenAI only since 2026-11-27 (Haiku before 2026-11-20). */
+export const COVERAGE_MODEL = "gpt-6-luna";
 
 /** Generous: this runs rarely, and a wrong answer repeats a question. */
 export const ANSWERED_BUDGET_MS = Number(process.env.ANSWERED_BUDGET_MS ?? 2500);
@@ -116,7 +117,7 @@ let warned = false;
  * NULL is deliberately distinct from an empty set. Null means "fall back
  * to the old word matching", which is what happens on any failure and
  * leaves behaviour exactly as it was. An empty set means "they have told
- * us nothing", which is an answer.
+ * us nothing", which is an answer. On COVERAGE_MODEL (OpenAI), metered.
  */
 export async function readAnsweredDimensions(
   visitorMessages: string[],
@@ -124,54 +125,16 @@ export async function readAnsweredDimensions(
   /** Who to bill this to. Omitted only by harnesses with no tenant. */
   meter?: { tenantId: string; sessionId: string }
 ): Promise<AnsweredDimensions | null> {
-  const text = answeredInput(visitorMessages, assistantMessages);
-  if (text === null) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ANSWERED_BUDGET_MS);
-
-  try {
-    const res = await anthropic.messages.create(
-      {
-        model: MODEL,
-        max_tokens: 150,
-        system: PROMPT,
-        messages: [{ role: "user", content: text }],
-      },
-      { signal: controller.signal }
-    );
-
-    // Before parsing: an unparseable response was still a billed call.
+  const result = await readAnsweredDimensionsOpenAI(openai, COVERAGE_MODEL, visitorMessages, assistantMessages, (tokens) => {
     if (meter) {
-      void recordUsage({
-        tenantId: meter.tenantId,
-        sessionId: meter.sessionId,
-        callType: "coverage_answered",
-        provider: "anthropic",
-        model: MODEL,
-        tokens: {
-          inputTokens: res.usage.input_tokens,
-          outputTokens: res.usage.output_tokens,
-          cacheReadInputTokens: res.usage.cache_read_input_tokens ?? 0,
-          cacheWriteInputTokens: res.usage.cache_creation_input_tokens ?? 0,
-        },
-      });
+      void recordUsage({ tenantId: meter.tenantId, sessionId: meter.sessionId, callType: "coverage_answered", provider: "openai", model: COVERAGE_MODEL, tokens });
     }
-
-    const block = res.content.find((b) => b.type === "text");
-    return answeredFrom(block?.type === "text" ? block.text : "");
-  } catch (error) {
-    if (!warned) {
-      warned = true;
-      console.warn(
-        "[coverage] could not read what was answered, falling back:",
-        String((error as Error)?.message).slice(0, 120)
-      );
-    }
-    return null;
-  } finally {
-    clearTimeout(timer);
+  });
+  if (result === null && !warned) {
+    warned = true;
+    console.warn("[coverage] could not read what was answered, falling back to word matching");
   }
+  return result;
 }
 
 // ── The same call on OpenAI ──────────────────────────────────────────

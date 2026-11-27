@@ -1,35 +1,28 @@
-// The chat reply, written by an OpenAI model instead of Sonnet.
+// The chat reply, on OpenAI.
 //
-// EXPERIMENT ONLY. Reached through testReplyModel in lib/test-tenant.ts,
-// which returns null on every tenant that is not a test tenant. Nothing
-// else in the product calls an OpenAI chat model.
+// Every reply since 2026-11-20 (Sonnet before; the Anthropic SDK was
+// removed on 2026-11-27). The model is OPENAI_STACK.reply in
+// lib/test-tenant.ts, tried through withOpenAIFallback
+// (lib/openai-fallback.ts): retry, then the other OpenAI model, then the
+// safe fallback sentence.
 //
-// ── What maps to what ───────────────────────────────────────────────
-// The Anthropic request is a list of system blocks plus messages. The
-// OpenAI Responses API takes `instructions` plus `input`:
-//
+// ── How the request is built ─────────────────────────────────────────
 //   system blocks       -> instructions, concatenated with NO separator,
 //                          because the blocks already carry their own
-//                          leading "\n\n" (see route.ts). The model reads
-//                          byte-for-byte the system text Sonnet reads.
+//                          leading "\n\n" (see route.ts).
 //   messages            -> input, same roles, same text
-//   cache_control       -> nothing. OpenAI caches the longest stable
-//                          prefix automatically above 1,024 tokens; the
-//                          stable part already comes first, and the
-//                          per-turn state block last, as it does for
-//                          Sonnet. prompt_cache_key keeps one tenant's
-//                          requests together.
-//   effort: "low"       -> reasoning effort "none". The Sonnet call has
-//                          no thinking at all, and this is the like-for-
-//                          like setting; reasoning tokens would also be
-//                          billed as output.
-//   max_tokens 1024     -> max_output_tokens 1024
-//   stop_reason refusal -> a refusal content part, mapped to the same
-//                          422 the route returns for a Sonnet refusal
+//   caching             -> automatic: OpenAI caches the longest stable
+//                          prefix above 1,024 tokens; the stable part of
+//                          the prompt comes first and the per-turn state
+//                          block last. prompt_cache_key keeps one
+//                          tenant's requests together.
+//   reasoning effort    -> "none": reasoning tokens would be billed as
+//                          output, and the reply was measured without.
+//   max_output_tokens   -> 1024
+//   refusal             -> a refusal content part, mapped to a 422
 //   store               -> false: a visitor's conversation is not kept
 //                          at OpenAI beyond serving the request.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import type { TokenCounts } from "./ai-pricing";
 
@@ -38,10 +31,18 @@ export type OpenAIReplyRequest = {
   input: { role: "user" | "assistant"; content: string }[];
 };
 
-/** The Anthropic reply request, as the Responses API takes it. Pure. */
+/**
+ * The reply's own request shapes: the system prompt as blocks (joined in
+ * order), and the conversation as plain-text messages. Our types since
+ * the Anthropic SDK was removed (2026-11-27); the shapes are unchanged.
+ */
+export type PromptBlock = { type: "text"; text: string };
+export type ChatMessage = { role: string; content: string | unknown[] };
+
+/** The reply request, as the Responses API takes it. Pure. */
 export function toOpenAIReplyRequest(
-  systemBlocks: Anthropic.TextBlockParam[],
-  messages: Anthropic.MessageParam[]
+  systemBlocks: PromptBlock[],
+  messages: ChatMessage[]
 ): OpenAIReplyRequest {
   return {
     instructions: systemBlocks.map((b) => b.text).join(""),

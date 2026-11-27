@@ -1,8 +1,9 @@
 // Which coverage reader the measure-coverage-* scripts call.
 //
-// Default: readAnsweredDimensions (Haiku), exactly what the route calls.
+// Default: readAnsweredDimensions (gpt-6-luna), exactly what the route calls.
 // COVERAGE_PROVIDER=openai: readAnsweredDimensionsOpenAI with
-// COVERAGE_MODEL (default gpt-6-luna), counting cost and FAILED calls.
+// COVERAGE_MODEL (default gpt-6-luna), counting cost and FAILED calls;
+// use it to measure another model.
 // A failed call returns null, and the scripts, like the route, then fall
 // back to word matching, which can still pass in English. So a run on
 // OpenAI with any failed call is reported as a failure, never a pass.

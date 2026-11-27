@@ -3,7 +3,9 @@
 //   LIVE=1 DOTENV_CONFIG_PATH=.env.local npx tsx -r dotenv/config \
 //     scripts/measure-capture-gate.ts | tee docs/capture-gate-<date>.log
 //
-// PAID, Haiku: the six-key prompt on 156 cases x 2 runs = 312 calls.
+// PAID: the six-key prompt on 156 cases x 2 runs = 312 calls on the
+// classifier model (SIGNAL_MODEL, gpt-6-luna: about $0.02). Haiku's
+// gate, the bar below, is the logged figure.
 // $0.22 at $0.00072 a call, the average measured over Phase 0's 552 real
 // calls with the same prompt and cases (docs/classifier-price-key-*).
 //
@@ -17,48 +19,23 @@
 // reported separately for that comparison, and the gate WITHOUT the
 // price key is scored in the same run to show what it adds.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import { CASES, PRICE_CASES, type Case } from "./classify-cases";
 import { shouldJudge } from "../lib/capture-gate";
 
 const RUNS = Number(process.env.RUNS ?? 2);
-// CLASSIFIER_PROVIDER=openai scores the gate on classifySignalsOpenAI
-// (CLASSIFIER_MODEL, default gpt-6-luna) with the same prompt and input.
-// Bar for that arm, set before its first run (2026-11-19): gate precision
+// Scores the gate on classifySignalsOpenAI (CLASSIFIER_MODEL, default
+// gpt-6-luna) with the production prompt and input.
+// The bar, set before its first run (2026-11-19): gate precision
 // and recall each within 5 points of Haiku's gate (100% / 100% on 156,
 // docs/capture-gate-2026-11-12.log), and no failed call. From 2026-11-19 the
 // bar applies to the CURRENT gate (shouldJudge, which skips an accepted
 // offer unless it asks the price); the gate before that is scored in the
 // same run, side by side.
-const OPENAI = process.env.CLASSIFIER_PROVIDER === "openai";
 const OPENAI_MODEL = process.env.CLASSIFIER_MODEL ?? "gpt-6-luna";
 
-function firstJsonObject(text: string): string {
-  const start = text.indexOf("{");
-  if (start < 0) return "{}";
-  let depth = 0;
-  for (let i = start; i < text.length; i++) {
-    if (text[i] === "{") depth++;
-    else if (text[i] === "}" && --depth === 0) return text.slice(start, i + 1);
-  }
-  return "{}";
-}
 
 let cost = 0, failures = 0;
 
-async function classify(client: Anthropic, model: string, prompt: string, c: Case): Promise<Record<string, boolean>> {
-  const user = c.prior ? `Assistant's previous message: ${c.prior}\n\nVisitor's message: ${c.text}` : `Visitor's message: ${c.text}`;
-  try {
-    const res = await client.messages.create({ model, max_tokens: 200, system: prompt, messages: [{ role: "user", content: user }] });
-    cost += (res.usage.input_tokens * 1 + res.usage.output_tokens * 5) / 1e6;
-    const block = res.content.find((b) => b.type === "text");
-    const parsed = JSON.parse(firstJsonObject(block?.type === "text" ? block.text : "")) as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, v === true]));
-  } catch {
-    failures++;
-    return {};
-  }
-}
 
 type Tally = { tp: number; fp: number; fn: number };
 const t0 = (): Tally => ({ tp: 0, fp: 0, fn: 0 });
@@ -72,15 +49,13 @@ const fmt = (t: Tally) =>
 
 async function main() {
   if (process.env.LIVE !== "1") {
-    console.log(`(skipped: ${CASES.length * RUNS} Haiku calls, about $0.22 — set LIVE=1 to run it, after stating the cost)`);
+    console.log(`(skipped: ${CASES.length * RUNS} classifier calls, about $0.02 — set LIVE=1 to run it, after stating the cost)`);
     process.exit(0);
   }
-  const { anthropic } = await import("../lib/anthropic");
-  const { SIGNAL_MODEL, SIGNAL_PROMPT, classifySignalsOpenAI } = await import("../lib/visitor-signals");
+  const { classifySignalsOpenAI } = await import("../lib/visitor-signals");
   const { openai } = await import("../lib/openai");
   const { calculateCostUsd } = await import("../lib/ai-pricing");
   const classifyAny = async (c: Case): Promise<Record<string, boolean>> => {
-    if (!OPENAI) return classify(anthropic, SIGNAL_MODEL, SIGNAL_PROMPT, c);
     const user = c.prior ? `Assistant's previous message: ${c.prior}\n\nVisitor's message: ${c.text}` : `Visitor's message: ${c.text}`;
     try {
       const r = await classifySignalsOpenAI(openai, OPENAI_MODEL, user);
@@ -93,10 +68,10 @@ async function main() {
   };
   if (process.env.MEASURE_ONE === "1") {
     await classifyAny(CASES[0]);
-    console.log(`one call on ${OPENAI ? OPENAI_MODEL : SIGNAL_MODEL}: ${cost.toFixed(6)}, failures ${failures}`);
+    console.log(`one call on ${OPENAI_MODEL}: ${cost.toFixed(6)}, failures ${failures}`);
     return;
   }
-  console.log(`classifier: ${OPENAI ? `${OPENAI_MODEL} (OpenAI)` : `${SIGNAL_MODEL} (Anthropic)`}`);
+  console.log(`classifier: ${OPENAI_MODEL}`);
   const existing = new Set(CASES.filter((c) => !PRICE_CASES.includes(c)));
 
   const gate = { all: t0(), existing: t0() };
@@ -153,13 +128,11 @@ async function main() {
     for (const m of misses) console.log(`   ${m}`);
   }
   console.log(`\ncall failures: ${failures}   cost: ${cost.toFixed(4)}`);
-  if (OPENAI) {
-    const p = current.all.tp + current.all.fp ? (100 * current.all.tp) / (current.all.tp + current.all.fp) : 100;
-    const r = current.all.tp + current.all.fn ? (100 * current.all.tp) / (current.all.tp + current.all.fn) : 100;
-    const pass = p >= 95 && r >= 95 && failures === 0;
-    console.log(pass ? "PASS: the current gate is within 5 points of Haiku's, no failed call" : `FAIL: gate precision ${p.toFixed(1)}%, recall ${r.toFixed(1)}%, ${failures} failed call(s)`);
-    process.exitCode = pass ? 0 : 1;
-  }
+  const p = current.all.tp + current.all.fp ? (100 * current.all.tp) / (current.all.tp + current.all.fp) : 100;
+  const r = current.all.tp + current.all.fn ? (100 * current.all.tp) / (current.all.tp + current.all.fn) : 100;
+  const pass = p >= 95 && r >= 95 && failures === 0;
+  console.log(pass ? "PASS: the current gate is within 5 points of Haiku's, no failed call" : `FAIL: gate precision ${p.toFixed(1)}%, recall ${r.toFixed(1)}%, ${failures} failed call(s)`);
+  process.exitCode = pass ? 0 : 1;
 }
 
 main().catch((e) => {

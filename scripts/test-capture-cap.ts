@@ -249,17 +249,20 @@ async function captureUnderConcurrency(tenant: string): Promise<void> {
   const sessionId = sessionForTest();
   let judgeCalls = 0;
 
-  // Shaped like the judge's call: a system ARRAY (the prompt plus the
-  // cached listing) and a JSON object naming a numbered entry. The
-  // rewrite, the other caller, passes a system string — so if it ever
-  // runs it throws here rather than being miscounted as a judge call.
-  const anthropic = {
-    messages: {
-      create: async (body: { system?: unknown }) => {
-        if (!Array.isArray(body.system)) throw new Error("the rewrite should not run on an answered verdict");
+  // Shaped like the judge's call (OpenAI Responses API): instructions
+  // carrying the business's listing, and a JSON object naming a numbered
+  // entry. The rewrite, the other caller, has no listing in its
+  // instructions — so if it ever runs it throws here rather than being
+  // miscounted as a judge call.
+  const openai = {
+    responses: {
+      create: async (body: { instructions?: string }) => {
+        if (!String(body.instructions ?? "").includes("WHAT THE BUSINESS HAS WRITTEN")) {
+          throw new Error("the rewrite should not run on an answered verdict");
+        }
         judgeCalls++;
         return {
-          content: [{ type: "text", text: '{"entry": 1, "note": "entry 1 covers it"}' }],
+          output_text: '{"entry": 1, "note": "entry 1 covers it"}',
           usage: { input_tokens: 0, output_tokens: 0 },
         };
       },
@@ -271,7 +274,7 @@ async function captureUnderConcurrency(tenant: string): Promise<void> {
       captureIfUnanswered({
         supabase: supabaseServer,
         // Stands in for the one SDK method this path uses.
-        anthropic: anthropic as never,
+        openai: openai as never,
         tenantId: tenant,
         sessionId,
         question: `concurrent question ${i}`,
@@ -326,7 +329,7 @@ async function captureUnderConcurrency(tenant: string): Promise<void> {
     Array.from({ length: BURST }, (_, i) =>
       captureIfUnanswered({
         supabase: supabaseServer,
-        anthropic: anthropic as never,
+        openai: openai as never,
         tenantId: tenant,
         sessionId: nearlySpent,
         question: `one call left ${i}`,

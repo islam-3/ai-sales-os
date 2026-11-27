@@ -4,7 +4,8 @@
 //     scripts/test-dialect-judge.ts
 //
 // ── PAID, despite the name ──────────────────────────────────────────
-// Every sample is a Sonnet call: 16 per run. Without LIVE=1 it says so
+// Every sample is one call on the judge model (gpt-6.1-terra, about
+// $0.0006): 16 per run. Without LIVE=1 it says so
 // and exits without touching the model, because test- scripts are run
 // in bulk and assumed free (scripts/test-live-gate.ts enforces that).
 // State the cost and get a yes before setting LIVE=1.
@@ -27,15 +28,15 @@
 // them. A judge that cannot leave those alone cannot measure anything.
 
 // ── Which judge ──────────────────────────────────────────────────────
-// JUDGE_PROVIDER=openai runs judgeDialectOpenAI (JUDGE_MODEL, default
-// gpt-6.1-terra) on the same samples; default is the Sonnet judge.
+// JUDGE_MODEL overrides the judge's model (default gpt-6.1-terra, on which
+// it was validated 48/48 on 2026-11-18; Sonnet before that).
 // RUNS=n repeats the whole set (one pass has hidden flakiness here
 // before); every run must be 16/16. MEASURE_ONE=1 makes one call and
 // prints its cost, to quote a total from.
 //
 // The client is loaded inside main(), behind the LIVE gate, so loading
 // this file costs nothing.
-import { DIALECT_JUDGE_PROMPT, judgeDialect, judgeDialectOpenAI, type DialectVerdict } from "../lib/dialect-judge";
+import { DIALECT_JUDGE_PROMPT, judgeDialect, type DialectVerdict } from "../lib/dialect-judge";
 import { calculateCostUsd } from "../lib/ai-pricing";
 import { openAIUsageToTokens } from "../lib/reply-openai";
 
@@ -165,11 +166,10 @@ async function main() {
     );
     process.exit(0);
   }
-  const OPENAI = process.env.JUDGE_PROVIDER === "openai";
   const RUNS = Number(process.env.RUNS ?? 1);
   let cost = 0;
   let judge: (variety: string, reply: string) => Promise<DialectVerdict>;
-  if (OPENAI) {
+  {
     const { openai } = await import("../lib/openai");
     const model = process.env.JUDGE_MODEL ?? "gpt-6.1-terra";
     // Count what each call costs, without touching the judge itself.
@@ -182,12 +182,8 @@ async function main() {
         },
       },
     } as unknown as typeof openai;
-    judge = (variety, reply) => judgeDialectOpenAI(counting, variety, reply, model);
-    console.log(`judge: ${model} (OpenAI)`);
-  } else {
-    const { anthropic } = await import("../lib/anthropic");
-    judge = (variety, reply) => judgeDialect(anthropic, variety, reply);
-    console.log("judge: Sonnet (Anthropic)");
+    judge = (variety, reply) => judgeDialect(counting, variety, reply, model);
+    console.log(`judge: ${model}`);
   }
   if (process.env.MEASURE_ONE === "1") {
     const v = await judge(SAMPLES[6].variety, SAMPLES[6].reply);
@@ -221,7 +217,7 @@ async function main() {
     perRun.push(`${right}/${SAMPLES.length}`);
   }
   if (RUNS > 1) console.log(`\n  per run                 ${perRun.join(", ")}`);
-  if (OPENAI) console.log(`  cost                    $${cost.toFixed(4)}`);
+  console.log(`  cost                    $${cost.toFixed(4)}`);
 
   // Precision on the negatives is reported separately, because that is
   // the half that actually broke and the half a single aggregate hides.

@@ -164,14 +164,9 @@ export function testReplyModel(
 /**
  * The models every call uses: the classifier and coverage on Luna; the
  * reply, extraction, the answer-gap judge, the shortener and the greeting
- * on Terra. Since 2026-11-20 the default for every tenant
- * (lib/model-provider.ts). The stack also carries what was measured only
- * on it: the business facts in the state block, and the capture gate
- * that skips an accepted offer.
- *
- * testOpenAIStack below is the request-level switch, which now matters
- * only under the rollback (MODEL_PROVIDER=anthropic): honoured only on a
- * test tenant, and only for the literal true.
+ * on Terra. OpenAI is the only provider: every tenant since 2026-11-20,
+ * and the Anthropic SDK, key and rollback were removed on 2026-11-27.
+ * Rolling back now means reverting the commit.
  */
 export const OPENAI_STACK = {
   classifier: "gpt-6-luna",
@@ -199,9 +194,6 @@ export function testFallbackDrill(requested: unknown, settings: { is_test?: bool
   return (FALLBACK_DRILLS as readonly unknown[]).includes(requested) ? (requested as FallbackDrill) : null;
 }
 
-export function testOpenAIStack(requested: unknown, settings: { is_test?: boolean } | null | undefined): boolean {
-  return requested === true && isTestTenant(settings);
-}
 
 export function testExtractionModel(
   requested: unknown,

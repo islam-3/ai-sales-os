@@ -6,19 +6,13 @@ import { type SessionClient } from "@/lib/supabase-session";
 import { parseTenantSettings, type TenantSettings } from "@/lib/tenant-settings";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidBrandColor } from "@/lib/branding";
-import { anthropic } from "@/lib/anthropic";
 import { openai } from "@/lib/openai";
-import { openAIActive } from "@/lib/model-provider";
 import { OPENAI_STACK } from "@/lib/test-tenant";
 import { suggestGreetingOpenAI, translateGreetingOpenAI } from "@/lib/greeting-openai";
 import type { GreetingDraftInput, GreetingTranslationInput } from "@/lib/greeting-prompts";
 import { recordUsage } from "@/lib/usage";
 import { SOURCE_LANGUAGE_CODE, translationSourceFor } from "@/lib/chat-intro-i18n";
 import { languageName, resolveLanguageCode } from "@/lib/languages";
-import {
-  buildGreetingSuggestionPrompt,
-  buildGreetingTranslationPrompt,
-} from "@/lib/greeting-prompts";
 import { classifyModelError } from "@/lib/model-errors";
 
 export type BusinessIdentityInput = {
@@ -241,10 +235,6 @@ export async function updateBusinessBranding(formData: FormData): Promise<Brandi
 
 // ── Chat greeting translation ────────────────────────────────────────────
 
-// One-off per language, written once and then read by every visitor, so
-// it runs on the conversation model rather than the cheap one. Quality
-// here is a shop window.
-const TRANSLATION_MODEL = "claude-sonnet-4-6";
 
 // ─────────────────────────────────────────────────────────────────────
 // The greeting, as one message and a list of buttons
@@ -270,62 +260,22 @@ async function tenantCategories(
   );
 }
 
-/**
- * The greeting suggestion's text, cleaned, on whichever provider serves
- * every tenant (lib/model-provider.ts): Terra since 2026-11-20, Sonnet
- * under the rollback. Metered either way.
- */
+/** The greeting suggestion's text, cleaned, on OPENAI_STACK.greeting. Metered. */
 async function draftGreeting(tenantId: string, input: GreetingDraftInput): Promise<string> {
-  if (openAIActive()) {
-    const r = await suggestGreetingOpenAI(openai, OPENAI_STACK.greeting, input);
-    if (r.tokens) {
-      void recordUsage({ tenantId, callType: "greeting_suggestion", provider: "openai", model: OPENAI_STACK.greeting, tokens: r.tokens });
-    }
-    return r.text;
+  const r = await suggestGreetingOpenAI(openai, OPENAI_STACK.greeting, input);
+  if (r.tokens) {
+    void recordUsage({ tenantId, callType: "greeting_suggestion", provider: "openai", model: OPENAI_STACK.greeting, tokens: r.tokens });
   }
-  const response = await anthropic.messages.create({
-    model: TRANSLATION_MODEL,
-    max_tokens: 500,
-    system: buildGreetingSuggestionPrompt(input),
-    messages: [{ role: "user", content: "Write it." }],
-  });
-  void recordUsage({
-    tenantId,
-    callType: "greeting_suggestion",
-    provider: "anthropic",
-    model: TRANSLATION_MODEL,
-    tokens: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens },
-  });
-  const block = response.content.find((b) => b.type === "text");
-  // Stripped of the quotes a model sometimes wraps prose in, because
-  // the owner would otherwise have to delete them by hand every time.
-  return (block?.type === "text" ? block.text : "").trim().replace(/^["'“”]+/, "").replace(/["'“”]+$/, "").trim();
+  return r.text;
 }
 
-/** The translation's raw answer (JSON as text), on whichever provider serves every tenant. Metered. */
+/** The translation's raw answer (JSON as text), on OPENAI_STACK.greeting. Metered. */
 async function greetingTranslationText(tenantId: string, input: GreetingTranslationInput): Promise<string> {
-  if (openAIActive()) {
-    const r = await translateGreetingOpenAI(openai, OPENAI_STACK.greeting, input);
-    if (r.tokens) {
-      void recordUsage({ tenantId, callType: "greeting_translation", provider: "openai", model: OPENAI_STACK.greeting, tokens: r.tokens });
-    }
-    return r.raw;
+  const r = await translateGreetingOpenAI(openai, OPENAI_STACK.greeting, input);
+  if (r.tokens) {
+    void recordUsage({ tenantId, callType: "greeting_translation", provider: "openai", model: OPENAI_STACK.greeting, tokens: r.tokens });
   }
-  const response = await anthropic.messages.create({
-    model: TRANSLATION_MODEL,
-    max_tokens: 900,
-    system: buildGreetingTranslationPrompt(input),
-    messages: [{ role: "user", content: JSON.stringify({ text: input.text, chips: input.chips }) }],
-  });
-  void recordUsage({
-    tenantId,
-    callType: "greeting_translation",
-    provider: "anthropic",
-    model: TRANSLATION_MODEL,
-    tokens: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens },
-  });
-  const block = response.content.find((b) => b.type === "text");
-  return block?.type === "text" ? block.text : "";
+  return r.raw;
 }
 
 /**
