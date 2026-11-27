@@ -90,5 +90,18 @@ check(
   "a single English constant is what an Arabic visitor received twice in a row"
 );
 
+console.log("\n--- the chat language breaks ties between Latin languages, never overrides the script ---");
+{
+  // The live drill of 2026-11-20: test-clinic's chat language is Arabic,
+  // and an English visitor got the Arabic apology.
+  const english = safeFallbackFor(["hi, I'm looking into full dental implants"], "Arabic");
+  check("an English visitor on an Arabic-language tenant gets English", english === safeFallbackFor(["hi"], "en") && english !== safeFallbackFor(["مرحبا، أفكر في زراعة الأسنان"], "en"), english);
+  check("the same with the setting stored as a code", safeFallbackFor(["hello, can you tell me about the process?"], "ar") === safeFallbackFor(["hello"], "en"));
+  check("nor does a Russian or Chinese setting override a Latin visitor", safeFallbackFor(["hello, can you tell me more please?"], "ru") === english && safeFallbackFor(["hello, can you tell me more please?"], "zh") === english);
+  check("the setting still breaks a tie between Latin languages (Turkish)", safeFallbackFor(["merhaba, implant fiyatları nedir acaba?"], "tr") === safeFallbackFor(["merhaba"], "Turkish") && safeFallbackFor(["merhaba, implant fiyatları nedir acaba?"], "tr") !== english);
+  check("and Spanish", safeFallbackFor(["hola, quisiera información por favor"], "es") !== english);
+  check("an Arabic visitor still gets Arabic whatever the setting", safeFallbackFor(["مرحبا، أفكر في زراعة الأسنان"], "en") === safeFallbackFor(["مرحبا، أفكر في زراعة الأسنان"], "ar") && safeFallbackFor(["مرحبا، أفكر في زراعة الأسنان"], "en") !== english);
+}
+
 console.log(bad ? `\n${bad} FAILING` : "\nall safe-fallback tests passed");
 process.exit(bad ? 1 : 0);

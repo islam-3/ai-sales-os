@@ -113,10 +113,19 @@ export function fallbackLanguage(
   // for anything typed by hand.
   const code =
     resolveLanguageCode(chatLanguage) ?? NAMED[(chatLanguage ?? "").trim().toLowerCase()];
-  if (code && isFallbackLanguage(code)) return code;
+  // The setting only breaks a tie BETWEEN Latin languages. It never
+  // overrides the visitor's own script: on test-clinic, whose chat
+  // language is Arabic, an English visitor got the Arabic apology in the
+  // live fallback drill of 2026-11-20. A Latin-script visitor and a
+  // non-Latin setting leave it undecided, and the caller's default
+  // (English) applies.
+  if (code && isFallbackLanguage(code) && (script !== "latin" || LATIN_SCRIPT_LANGUAGES.has(code))) return code;
 
   return null;
 }
+
+/** The fallback languages written in Latin script: the only ones the setting may choose between. */
+const LATIN_SCRIPT_LANGUAGES: ReadonlySet<string> = new Set(["en", "tr", "es"]);
 
 /** The languages a fixed sentence exists in. */
 export type FallbackLanguage = "en" | "ar" | "ru" | "tr" | "es" | "zh" | "ja";
