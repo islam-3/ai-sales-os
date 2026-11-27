@@ -23,19 +23,33 @@ CI holds the same URL as the `PRODUCTION_URL` secret.
 **Chat is working.** The 12–15 October credit outage is over. Model
 calls through `/api/chat` succeeded on 30 October (see §2).
 
-**Every model call is on OpenAI since 2026-11-20 (`f41ebdc`).**
-Classifier and coverage on gpt-6-luna; reply, lead extraction,
-answer-gap judge, shortener and the dashboard greeting on
-gpt-6.1-terra (`OPENAI_STACK`, lib/test-tenant.ts;
-`lib/model-provider.ts`). Checked after the deploy: the smoke run
-passed, and all 174 usage rows since it started were OpenAI. The
-reply's fallback chain was drilled live (retry, second model, safe
-fallback), all three as designed.
+**OpenAI is the only provider.** Every model call moved on 2026-11-20
+(`f41ebdc`): classifier and coverage on gpt-6-luna; reply, lead
+extraction, answer-gap judge, shortener and the dashboard greeting on
+gpt-6.1-terra (`OPENAI_STACK`, lib/test-tenant.ts). The Anthropic SDK,
+key, rollback switch and every Sonnet/Haiku branch were removed on
+2026-11-27 (`0262e38`). Rolling back is a git revert. The reply falls
+back inside OpenAI: retry, then the other model, then the safe fallback
+sentence (lib/openai-fallback.ts), drilled live on 2026-11-20.
 
-**Rollback:** set `MODEL_PROVIDER=anthropic` in Vercel and redeploy;
-every tenant is served by Sonnet and Haiku again, no code change. The
-Anthropic SDK and key stay in the code for this until part 2 (their
-removal), after a few days of clean production traffic.
+**Outage, found 2026-11-27.** The Supabase project had paused itself
+after seven days without a request (the last was 2026-11-20 07:38), and
+every chat answered 404 "Unknown chat link" for an unknown stretch,
+since that answer leaves no trace. It was restored by hand; nothing was
+lost. Since then:
+- a database outage serves the safe fallback in the visitor's language
+  (`degraded: true`) and logs "[chat] DATABASE UNREACHABLE"; the chat
+  page says "temporarily unavailable" (`f86fe98`);
+- `/api/health` and a daily Vercel Cron call to it keep the project
+  from pausing (`87326e8`, vercel.json);
+- `.github/workflows/health-check.yml` checks `/api/health` hourly (free)
+  and one real chat turn on test-clinic every 6 hours (~$0.66 a month);
+  a failed run emails the repository owner (`d0dad17`).
+
+**For the owner, once:** delete `ANTHROPIC_API_KEY` from Vercel's
+environment variables and from `.env.local`; nothing reads it any more.
+In GitHub, Settings → Notifications → Actions: email on failed
+workflows, so the health check can reach you.
 
 ---
 
@@ -347,6 +361,10 @@ hard max on Hobby, which caps one invocation at roughly 50
 conversations/day for a tenant.
 
 ### 6.6 Cost per conversation
+
+The production smoke run of 2026-11-27 measured $0.0276 per 7-turn
+conversation (174 usage rows, all OpenAI), in line with the figure
+below.
 
 **2.84¢** on test-clinic since the switch to OpenAI (2026-11-20), at
 6.28 visitor turns: reply $0.02183, lead extraction $0.00595,
