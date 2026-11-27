@@ -55,7 +55,8 @@ check(
 const backgrounds = page.match(/<ChatPageBackground /g)?.length ?? 0;
 // One per branch, whatever the branches are: a valid tenant, an invalid
 // link, and (since 2026-11-27) the database being unreachable.
-const branches = page.match(/<div className=\{`nx-chat /g)?.length ?? 0;
+const pageComponent = page.slice(page.indexOf("export default async function ChatPage"));
+const branches = pageComponent.match(/\n\s+return \(/g)?.length ?? 0;
 check("every branch of the page renders it", branches >= 3 && backgrounds === branches, `${backgrounds} backgrounds for ${branches} branches`);
 
 // 4. Never the device. The theme is the tenant's setting; nothing on this
