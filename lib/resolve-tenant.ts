@@ -22,6 +22,22 @@ export type ResolvedTenant = {
 // Returns null if the slug doesn't match any tenant — every caller must
 // treat that as "not found" and show a clear error, never fall back to
 // any default tenant.
+//
+// THROWS TenantStoreUnavailable when the database cannot be asked at all.
+// The two used to be the same null, so on 27 November 2026, with the
+// Supabase project paused, every chat answered "Unknown chat link": a
+// visitor got no reply and nothing in the logs said why. Not found is
+// the visitor's link; unreachable is our outage, and the callers treat
+// them differently (the chat serves its safe fallback, the page says
+// "temporarily unavailable").
+
+/** The database could not be reached to look a tenant up. */
+export class TenantStoreUnavailable extends Error {
+  constructor(public readonly detail: unknown) {
+    super("tenant store unreachable");
+    this.name = "TenantStoreUnavailable";
+  }
+}
 export async function resolveTenantBySlug(slug: string): Promise<ResolvedTenant | null> {
   const { data, error } = await supabaseServer
     .from("tenants")
@@ -30,8 +46,8 @@ export async function resolveTenantBySlug(slug: string): Promise<ResolvedTenant 
     .maybeSingle();
 
   if (error) {
-    console.error("Failed to resolve tenant by slug:", error);
-    return null;
+    console.error("[tenant] DATABASE UNREACHABLE: could not look up a chat link", { slug, error });
+    throw new TenantStoreUnavailable(error);
   }
   if (!data) return null;
 

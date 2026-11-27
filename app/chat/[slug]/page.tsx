@@ -1,7 +1,7 @@
 import { cache } from "react";
 import type { Viewport } from "next";
 import { Instrument_Sans } from "next/font/google";
-import { resolveTenantBySlug } from "@/lib/resolve-tenant";
+import { resolveTenantBySlug, TenantStoreUnavailable, type ResolvedTenant } from "@/lib/resolve-tenant";
 import { supabaseServer } from "@/lib/supabase-server";
 import { ChatClient } from "@/components/chat/ChatClient";
 import { buildChatIntro } from "@/lib/chat-intro";
@@ -44,13 +44,22 @@ export const revalidate = 0;
 
 // One lookup per request, shared by generateViewport, generateMetadata
 // and the page. Each used to make its own; the viewport made it three.
-const getTenant = cache(resolveTenantBySlug);
+// "unavailable" when the database cannot be reached: that is our outage,
+// and the page says so rather than calling the visitor's link invalid.
+const getTenant = cache(async (slug: string): Promise<ResolvedTenant | null | "unavailable"> => {
+  try {
+    return await resolveTenantBySlug(slug);
+  } catch (error) {
+    if (error instanceof TenantStoreUnavailable) return "unavailable";
+    throw error;
+  }
+});
 
 // The business chooses how its own customer-facing page looks, so this
 // comes from the tenant's setting and NOT from the visitor's OS
 // preference. Absent means light, and so does an unknown link.
-function chatThemeOf(tenant: Awaited<ReturnType<typeof resolveTenantBySlug>>): ChatTheme {
-  return tenant?.settings.chat_theme === "dark" ? "dark" : "light";
+function chatThemeOf(tenant: ResolvedTenant | null | "unavailable"): ChatTheme {
+  return tenant !== "unavailable" && tenant?.settings.chat_theme === "dark" ? "dark" : "light";
 }
 
 /**
@@ -126,7 +135,7 @@ async function getCategories(tenantId: string): Promise<string[]> {
 
 export async function generateMetadata({ params }: { params: { slug: string } }) {
   const tenant = await getTenant(params.slug);
-  if (!tenant) return { title: "Chat" };
+  if (!tenant || tenant === "unavailable") return { title: "Chat" };
   return {
     title: `Chat with ${tenant.businessName}`,
     description: tenant.description ?? `Message ${tenant.businessName} directly.`,
@@ -135,6 +144,18 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 
 export default async function ChatPage({ params }: { params: { slug: string } }) {
   const tenant = await getTenant(params.slug);
+
+  if (tenant === "unavailable") {
+    return (
+      <div className={`nx-chat ${instrumentSans.variable}`} data-theme="light">
+        <ChatPageBackground theme="light" />
+        <div className="nx-empty">
+          <p>This chat is temporarily unavailable</p>
+          <p>Please try again in a few minutes.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!tenant) {
     return (

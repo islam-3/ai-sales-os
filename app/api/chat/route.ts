@@ -4,7 +4,7 @@ import { anthropic } from "@/lib/anthropic";
 import { openai } from "@/lib/openai";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidSessionId } from "@/lib/constants";
-import { resolveTenantBySlug } from "@/lib/resolve-tenant";
+import { resolveTenantBySlug, TenantStoreUnavailable } from "@/lib/resolve-tenant";
 import { BEHAVIOUR_PROMPT, buildSystemPrompt, businessFactsForJudge } from "@/lib/business-prompt";
 import { recordUsage } from "@/lib/usage";
 import { recordConversationStart } from "@/lib/conversation-metering";
@@ -548,6 +548,16 @@ export async function POST(req: NextRequest) {
   try {
     return await handleChat(body);
   } catch (error) {
+    // The database is down: not a model failure, and not the visitor's
+    // link. Said loudly and by name, then the same safe fallback.
+    if (error instanceof TenantStoreUnavailable) {
+      console.error("[chat] DATABASE UNREACHABLE: serving the safe fallback", {
+        slug: typeof body.slug === "string" ? body.slug : undefined,
+        sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
+        detail: String((error.detail as { message?: string })?.message ?? error.detail).slice(0, 200),
+      });
+      return NextResponse.json({ reply: await degradedReply(body), degraded: true });
+    }
     const failure = classifyModelError(error);
 
     // Loud, and specific about WHICH failure. "Something went wrong" in

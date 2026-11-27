@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidSessionId } from "@/lib/constants";
-import { resolveTenantBySlug } from "@/lib/resolve-tenant";
+import { resolveTenantBySlug, TenantStoreUnavailable } from "@/lib/resolve-tenant";
 import { RESUME_WINDOW_MS } from "@/lib/resume";
 
 // Gives a returning visitor their conversation back.
@@ -93,7 +93,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "too many requests" }, { status: 429 });
   }
 
-  const tenant = await resolveTenantBySlug(slug);
+  // The database being down is our outage, not an unknown link.
+  let tenant: Awaited<ReturnType<typeof resolveTenantBySlug>>;
+  try {
+    tenant = await resolveTenantBySlug(slug);
+  } catch (error) {
+    if (error instanceof TenantStoreUnavailable) {
+      return NextResponse.json({ error: "temporarily unavailable" }, { status: 503 });
+    }
+    throw error;
+  }
   if (!tenant) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }

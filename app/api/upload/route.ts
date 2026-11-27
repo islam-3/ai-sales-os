@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidSessionId } from "@/lib/constants";
-import { resolveTenantBySlug } from "@/lib/resolve-tenant";
+import { resolveTenantBySlug, TenantStoreUnavailable } from "@/lib/resolve-tenant";
 
 const BUCKET = "lead-attachments";
 
@@ -15,7 +15,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "slug is required" }, { status: 400 });
   }
 
-  const tenant = await resolveTenantBySlug(slug.trim());
+  // The database being down is our outage, not an unknown link.
+  let tenant: Awaited<ReturnType<typeof resolveTenantBySlug>>;
+  try {
+    tenant = await resolveTenantBySlug(slug.trim());
+  } catch (error) {
+    if (error instanceof TenantStoreUnavailable) {
+      return NextResponse.json({ error: "temporarily unavailable" }, { status: 503 });
+    }
+    throw error;
+  }
   if (!tenant) {
     return NextResponse.json({ error: "Unknown chat link" }, { status: 404 });
   }

@@ -53,7 +53,10 @@ check(
   /html,body\{background-color:\$\{CHAT_SURFACE\[theme\]\}!important/.test(page)
 );
 const backgrounds = page.match(/<ChatPageBackground /g)?.length ?? 0;
-check("every branch of the page renders it (valid tenant and invalid link)", backgrounds === 2, `found ${backgrounds}`);
+// One per branch, whatever the branches are: a valid tenant, an invalid
+// link, and (since 2026-11-27) the database being unreachable.
+const branches = page.match(/<div className=\{`nx-chat /g)?.length ?? 0;
+check("every branch of the page renders it", branches >= 3 && backgrounds === branches, `${backgrounds} backgrounds for ${branches} branches`);
 
 // 4. Never the device. The theme is the tenant's setting; nothing on this
 //    page may ask what the phone prefers.
