@@ -15,6 +15,7 @@
 // enough to hear about another service, which details matter for a
 // particular case.
 
+import { leadStepLines, type LeadStep } from "./lead-steps";
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
@@ -978,7 +979,13 @@ export function buildConversationStateBlock(
    * Empty on most turns: the route asks only when the visitor asked
    * something, is not stepping back, and has not given contact details.
    */
-  businessFacts: string[] = []
+  businessFacts: string[] = [],
+  /**
+   * The lead detail to ask for this turn, decided by nextLeadStep
+   * (lib/lead-steps.ts). While one is due, nothing in this block may tell
+   * the model to stop asking: the step is the question.
+   */
+  leadStep: LeadStep = null
 ): string | null {
   const offers = extractPriorOffers(history);
   const impatience = signals
@@ -1035,7 +1042,7 @@ export function buildConversationStateBlock(
   // something is a genuinely different reply shape. With image sending
   // gone there is no exception left, and the nudge applies plainly.
   const breakShape = repeated
-    ? shapeChanges(repeated.shape, repeated.previous, gaps.length > 0)
+    ? shapeChanges(repeated.shape, repeated.previous, gaps.length > 0 || leadStep !== null)
     : [];
 
   // Did the LAST reply ask the reader to absorb more than one turn's
@@ -1060,7 +1067,8 @@ export function buildConversationStateBlock(
     breakShape.length === 0 &&
     !overloaded &&
     priceStep.kind === "none" &&
-    (businessFacts.length === 0 || hesitation.hesitating)
+    (businessFacts.length === 0 || hesitation.hesitating) &&
+    leadStep === null
   ) {
     return null;
   }
@@ -1082,7 +1090,13 @@ export function buildConversationStateBlock(
       // go but repetition or invention — the same defect as telling it
       // it may offer an image while sending none. Only claim there is
       // more when there is.
-      engagement.engaged && unshared.length > 0
+      // While a lead step is due, "offer nothing" is the instruction that
+      // stalled the passive visitor of 2026-11-29: every open question the
+      // assistant had asked was listed here as an offer already made, and
+      // a reply to "ok" was told to offer nothing.
+      leadStep
+        ? "Do not repeat these offers word for word. The next step below is what to ask this turn."
+        : engagement.engaged && unshared.length > 0
         ? "Do not make any of these offers again — they have been heard. Offer something DIFFERENT instead: there is more below that you have not shown them yet."
         : "Do not make any of these offers again. They have been heard. If the visitor wanted to take one up, they would have. Offer something different, or — more often the better choice — offer nothing and simply continue the conversation."
     );
@@ -1157,6 +1171,9 @@ export function buildConversationStateBlock(
       "If one of these answers their question or makes your reply more concrete, use it in your own words and in their language. One is usually enough, two at most. Never list them, and never add a fact that is not in the material."
     );
   }
+
+  // The next lead detail, decided in code (lib/lead-steps.ts).
+  if (leadStep) lines.push(...leadStepLines(leadStep));
 
   // Hesitation. Three outcomes, and which one applies is a fact rather
   // than a judgement call, so it is decided here and stated plainly.
