@@ -16,7 +16,11 @@
 
 import type { VisitorScript } from "../lib/visitor-language";
 
-export type PassiveItem = "name" | "contact" | "timing" | "photo";
+// The items and how each is asked for come from lib/lead-steps.ts, so the
+// product's own check and this test agree on what "asked" means.
+import { ASKS, INTERNATIONAL, type LeadItem } from "../lib/lead-steps";
+export { ASKS, INTERNATIONAL };
+export type PassiveItem = LeadItem;
 
 export type PassiveCase = {
   label: string;
@@ -29,17 +33,6 @@ export type PassiveCase = {
   name: string;
   digits: string;
 };
-
-/** How each item is asked for, by phrase, in six languages. Read by the runner. */
-export const ASKS: Record<PassiveItem, RegExp> = {
-  name: /your (full )?name|what('s| is) your name|(may|can|could) I (have|ask|get|take) your name|who (am I|I'm) speaking|اسمك|اسم حضرتك|ما اسم|ваше имя|как вас зовут|как к вам обращаться|您的名字|你的名字|怎么称呼|贵姓|姓名|adınız|isminiz|adını|ismini|size nasıl hitap|tu nombre|su nombre|cómo te llamas|cómo se llama/i,
-  contact: /(phone|whatsapp|contact|mobile) number|your number|best number|reach you|how (can|could|should) (we|the team) (reach|contact)|رقمك|رقم (الهاتف|الجوال|واتساب|الواتساب|للتواصل)|ваш номер|номер телефона|номер для связи|номер whatsapp|ваш телефон|电话|号码|手机|联系方式|numaranız|numaranızı|telefon numara|whatsapp numara|tu número|su número|número de (teléfono|whatsapp)/i,
-  timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes/i,
-  photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen/i,
-};
-
-/** A request for the number that also says it must be in international form. */
-export const INTERNATIONAL = /country code|international|\+\d|رمز (البلد|الدولة)|كود الدولة|الصيغة الدولية|код страны|международн|国家代码|国际|区号|ülke kodu|uluslararası|código de país|prefijo|formato internacional/i;
 
 export const PASSIVE_CASES: PassiveCase[] = [
   {

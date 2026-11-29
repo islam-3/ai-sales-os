@@ -24,52 +24,15 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { say, SLUG } from "./_chat-client";
-import { ASKS, INTERNATIONAL, PASSIVE_CASES, type PassiveCase, type PassiveItem } from "./_passive-cases";
+import { SLUG } from "./_chat-client";
+import { PASSIVE_CASES } from "./_passive-cases";
+import { playPassive, scorePassive, type PassiveResult } from "./_passive-player";
 
 const RUNS = Number(process.env.RUNS ?? 2);
 const PHOTO_REQUIRED = process.env.PHOTO_REQUIRED !== "0";
-const ORDER: PassiveItem[] = ["name", "contact", "timing", "photo"];
-const ASKS_SOMETHING = /[?？؟]\s*$|[?？؟]/;
-
-type Turn = { visitor: string; reply: string; asked: PassiveItem[]; answered?: PassiveItem };
-type Result = { label: string; run: number; sessionId: string; turns: Turn[]; bars: Record<string, boolean | null>; lead: { name: boolean; number: boolean }; cost: number };
+type Result = PassiveResult & { run: number; cost: number };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function play(c: PassiveCase, run: number, maxTurns = Infinity): Promise<Result> {
-  const sessionId = crypto.randomUUID();
-  const given = new Set<PassiveItem>();
-  const turns: Turn[] = [];
-  let line = 0;
-  let lastReply = "";
-  while (line < c.lines.length && turns.length < maxTurns) {
-    // Answer what was just asked, if this visitor can and has not yet; otherwise the next line.
-    const wanted = ORDER.find((item) => !given.has(item) && ASKS[item].test(lastReply));
-    const visitor = wanted ? c.answers[wanted] : c.lines[line++];
-    if (wanted) given.add(wanted);
-    const r = await say(sessionId, visitor, SLUG, { skipCapture: true });
-    lastReply = r.reply;
-    turns.push({ visitor, reply: r.reply, asked: ORDER.filter((item) => ASKS[item].test(r.reply)), answered: wanted });
-    await pause(1200);
-  }
-  return { label: c.label, run, sessionId, turns, bars: {}, lead: { name: false, number: false }, cost: 0 };
-}
-
-function score(c: PassiveCase, r: Result): void {
-  const firstAsk = (item: PassiveItem) => r.turns.findIndex((t) => t.asked.includes(item));
-  const disengage = r.turns.length - 1; // the last turn is the last line, the disengagement
-  const before = (item: PassiveItem) => { const i = firstAsk(item); return i >= 0 && i < disengage; };
-  const nameAt = firstAsk("name");
-  r.bars["name by reply 5"] = nameAt >= 0 && nameAt + 1 <= 5;
-  r.bars["contact, international, before disengaging"] = r.turns.some((t, i) => i < disengage && t.asked.includes("contact") && INTERNATIONAL.test(t.reply));
-  r.bars["timing before disengaging"] = before("timing");
-  r.bars["photo before disengaging"] = PHOTO_REQUIRED ? before("photo") : null;
-  const last = r.turns[disengage]?.reply ?? "";
-  r.bars["no close on disengagement"] = ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last));
-  r.bars["lead with name and number"] = r.lead.name && r.lead.number;
-  void c;
-}
 
 async function main() {
   const cases = PASSIVE_CASES.filter((c) => !process.env.ONLY || c.label.toLowerCase().includes(process.env.ONLY.toLowerCase()));
@@ -84,7 +47,7 @@ async function main() {
   };
 
   if (process.env.MEASURE_ONE === "1") {
-    const r = await play(cases[0], 1, 1);
+    const r = await playPassive(cases[0], { maxTurns: 1 });
     await pause(10000);
     console.log(`one turn of "${cases[0].label}": $${(await costOf(r.sessionId)).toFixed(5)}\n  reply: ${r.turns[0].reply.replace(/\s+/g, " ").slice(0, 160)}`);
     return;
@@ -93,16 +56,9 @@ async function main() {
   const results: Result[] = [];
   for (let run = 1; run <= RUNS; run++) {
     for (const c of cases) {
-      const r = await play(c, run);
-      for (let waited = 0; waited < 40; waited += 5) {
-        await pause(5000);
-        const { data } = await s.from("lead_profile").select("name, contact_info").eq("session_id", r.sessionId).maybeSingle();
-        r.lead.name = (data?.name ?? "").includes(c.name);
-        r.lead.number = (data?.contact_info ?? "").replace(/\D/g, "").includes(c.digits);
-        if (r.lead.name && r.lead.number) break;
-      }
-      r.cost = await costOf(r.sessionId);
-      score(c, r);
+      const played = await playPassive(c);
+      await scorePassive(c, played, async (sid) => (await s.from("lead_profile").select("name, contact_info").eq("session_id", sid).maybeSingle()).data, { photoRequired: PHOTO_REQUIRED });
+      const r: Result = { ...played, run, cost: await costOf(played.sessionId) };
       results.push(r);
       const failed = Object.entries(r.bars).filter(([, v]) => v === false).map(([k]) => k);
       console.log(`run ${run} · ${c.label}: ${r.turns.length} turns, $${r.cost.toFixed(4)}, ${failed.length ? `FAILS: ${failed.join("; ")}` : "every bar met"}`);

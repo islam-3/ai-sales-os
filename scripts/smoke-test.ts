@@ -46,6 +46,8 @@ import { replyScript } from "../lib/visitor-language";
 let businessForScript: { name?: string; material?: string } = {};
 import { runDashboardChecks } from "./smoke-dashboard";
 import { CASES, HESITATION_TURN, type Case } from "./_smoke-cases";
+import { PASSIVE_CASES } from "./_passive-cases";
+import { playPassive, scorePassive } from "./_passive-player";
 
 const FALLBACKS = allSafeFallbacks();
 const WAIT_SECONDS = 40;
@@ -353,6 +355,38 @@ async function main() {
     turns += result.turns;
     classifierUnavailable += result.classifierUnavailable;
     await pause(PAUSE_BETWEEN_CASES_MS);
+  }
+
+  // ── A PASSIVE visitor, the case the six above cannot see ──────────
+  // Those visitors volunteer their name and number unprompted. On
+  // 2026-11-29 a real visitor answering "ok", "hard", "nothing" on
+  // prof-clinic was never asked for either, and the run stayed green. One
+  // passive conversation (English, the real one, line for line) with the
+  // bars of scripts/measure-passive-visitor.ts, every one hard. About
+  // $0.07 a run: 16 to 20 turns at the measured $0.004 a turn.
+  if (!only || "passive".includes(only)) {
+    const c = PASSIVE_CASES[0];
+    const { supabaseServer } = await import("../lib/supabase-server");
+    const played = await playPassive(c);
+    const r = await scorePassive(
+      c,
+      played,
+      async (sid) => (await supabaseServer.from("lead_profile").select("name, contact_info").eq("session_id", sid).maybeSingle()).data,
+      // test-clinic's own material calls for a photo of the case.
+      { photoRequired: true, waitSeconds: WAIT_SECONDS }
+    );
+    turns += r.turns.length;
+    for (const [bar, ok] of Object.entries(r.bars)) {
+      if (ok === false) {
+        findings.push({
+          severity: "hard",
+          case: `Passive visitor (${c.label})`,
+          what: `bar failed: ${bar}`,
+          detail: `session ${r.sessionId}; ${r.turns.length} turns; last reply: ${(r.turns[r.turns.length - 1]?.reply ?? "").slice(0, 120)}`,
+        });
+      }
+    }
+    console.log(`\n── Passive visitor: ${r.turns.length} turns, ${Object.values(r.bars).filter((v) => v === false).length} bar(s) failed (session ${r.sessionId})`);
   }
 
   // One timeout is luck; most turns is an outage. See CLASSIFIER_DOWN_SHARE.
