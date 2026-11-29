@@ -8,7 +8,8 @@ import { recordUsage } from "@/lib/usage";
 import { recordConversationStart } from "@/lib/conversation-metering";
 import { keepAlive } from "@/lib/keep-alive";
 import { formatEntryForPrompt } from "@/lib/knowledge-base";
-import { buildConversationStateBlock, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
+import { buildConversationStateBlock, detectHesitation, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
+import { ensureLeadStep, nextLeadStep, requiredLeadItems } from "@/lib/lead-steps";
 import { factsQueryText, selectBusinessFacts } from "@/lib/business-facts";
 import { generateEmbedding } from "@/lib/embeddings";
 import { decidePriceStep, ensurePriceStep } from "@/lib/price-next-step";
@@ -51,6 +52,9 @@ import {
 // turn by turn. The model, the request and why both look the way they do
 // are in lib/lead-extraction.ts.
 const EMBEDDING_MODEL = "text-embedding-3-small";
+
+/** Said once per instance, not per turn. */
+let warnedAboutMeta = false;
 const MATCH_COUNT = 3;
 
 // ─────────────────────────────────────────────────────────────────────
@@ -653,7 +657,7 @@ async function handleChat(body: Record<string, unknown>) {
     return result;
   });
 
-  const [{ data: history, error: historyError }, relevantContext, knowledgeEntries] =
+  const [{ data: history, error: historyError }, relevantContext, knowledgeEntries, { data: leadSoFar }] =
     await Promise.all([
       supabaseServer
         .from("conversations")
@@ -668,6 +672,14 @@ async function handleChat(body: Record<string, unknown>) {
         ? getRelevantContext(trimmedMessage, tenantId, sessionId)
         : Promise.resolve(null),
       getKnowledgeEntries(tenantId),
+      // What the lead already holds, from the previous turns' extraction,
+      // so the next lead step does not ask for what is known.
+      supabaseServer
+        .from("lead_profile")
+        .select("name, contact_info, qualification_data")
+        .eq("tenant_id", tenantId)
+        .eq("session_id", sessionId)
+        .maybeSingle(),
     ]);
 
   if (historyError) {
@@ -826,6 +838,24 @@ async function handleChat(body: Record<string, unknown>) {
     seeingTheCaseApplies: relevantFor.has("photos"),
   });
 
+  // The next lead detail to ask for, decided here (lib/lead-steps.ts):
+  // name, timing, contact, photo, as this business's own material needs
+  // them. A passive visitor on 2026-11-29 was never asked for any of it.
+  const attachmentsSoFar = (leadSoFar?.qualification_data as { attachments?: unknown } | null)?.attachments;
+  const leadStep = nextLeadStep({
+    history: turnsWithLatest,
+    required: requiredLeadItems(relevantFor),
+    known: {
+      name: Boolean(leadSoFar?.name),
+      contact: Boolean(leadSoFar?.contact_info) || hasContactDetails(turnsWithLatest),
+      photoSent: hasPhoto || (Array.isArray(attachmentsSoFar) && attachmentsSoFar.length > 0),
+    },
+    hesitating,
+    hesitationRepeated: hesitating && detectHesitation(turnsWithLatest).occurrences > 1,
+    impatient: signals.impatience,
+    priceStepDue: priceStep.kind !== "none",
+  });
+
   // The business's own facts for this turn: only when the visitor asked
   // something (the capture gate's reading), is not stepping back, and has
   // not yet given contact details. Most turns get none.
@@ -845,7 +875,8 @@ async function handleChat(body: Record<string, unknown>) {
     relevantFor,
     answeredFor,
     priceStep,
-    businessFacts
+    businessFacts,
+    leadStep
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -957,7 +988,17 @@ async function handleChat(body: Record<string, unknown>) {
     });
   }
 
-  const candidate = priced === null ? fallback : priced.reply;
+  // The lead step, if the reply left it out: our own fixed sentence, in
+  // the visitor's language, before the leak check like the price step.
+  const led = priced === null ? null : ensureLeadStep(priced.reply, leadStep, {
+    visitorMessages: visitorSoFar,
+    chatLanguage: tenant.settings.chat_language,
+  });
+  if (led && led.outcome !== "not_needed" && led.outcome !== "model_asked") {
+    console.warn("[lead] reply did not ask the lead step", { sessionId, tenantId, item: leadStep?.item, outcome: led.outcome });
+  }
+
+  const candidate = led === null ? fallback : led.reply;
 
   // Belt and braces: whatever happened above, nothing internal is served.
   //
@@ -1022,10 +1063,36 @@ async function handleChat(body: Record<string, unknown>) {
     },
   ].map((row, i) => ({ ...row, created_at: new Date(writtenAt + i).toISOString() }));
 
-  const { error } = await supabaseServer.from("conversations").insert(rowsToInsert);
+  const { data: inserted, error } = await supabaseServer.from("conversations").insert(rowsToInsert).select("id, role");
 
   if (error) {
     console.error("Failed to save conversation to Supabase:", error);
+  }
+
+  // What decided this reply, on its own row, so a conversation can be
+  // diagnosed from storage instead of reconstructed (2026-11-29: the
+  // classifier's answers and the state blocks were stored nowhere).
+  // Written apart from the insert and best effort: without the meta
+  // column (migration 20261129000000) the turn is still saved.
+  const assistantRowId = (inserted ?? []).filter((r) => r.role === "assistant").pop()?.id;
+  if (assistantRowId) {
+    const meta = {
+      signals,
+      classifierMs,
+      hesitating,
+      leadStep,
+      leadStepOutcome: led?.outcome ?? "not_needed",
+      priceStep: priceStep.kind,
+      priceStepOutcome: priced?.outcome ?? "not_needed",
+      businessFacts: businessFacts.length,
+      replyModel: experimentModel,
+      replyAttempts: replyAttempts.length,
+    };
+    const { error: metaError } = await supabaseServer.from("conversations").update({ meta }).eq("id", assistantRowId);
+    if (metaError && !warnedAboutMeta) {
+      warnedAboutMeta = true;
+      console.warn("[chat] could not record turn meta (is migration 20261129000000 applied?):", metaError.message);
+    }
   }
 
   if (hasPhoto) {
@@ -1154,7 +1221,7 @@ async function handleChat(body: Record<string, unknown>) {
   // nothing whatever the request asks for.
   return NextResponse.json({
     reply,
-    ...testOnlyResponseFields(includeSignals, tenant.settings, signals, signalsAvailable(signals), { priceStep: priced?.outcome ?? "not_needed", businessFacts, classifierMs, replyAttempts }),
+    ...testOnlyResponseFields(includeSignals, tenant.settings, signals, signalsAvailable(signals), { priceStep: priced?.outcome ?? "not_needed", businessFacts, classifierMs, replyAttempts, leadStep: leadStep?.item ?? null, leadStepOutcome: led?.outcome ?? "not_needed" }),
   });
 }
 

@@ -119,8 +119,8 @@ export function testOnlyResponseFields(
    * classifierMs: how long the classifier took, from the start of the turn
    * (the 2,000 ms budget is counted from there).
    */
-  extras: { priceStep?: string; businessFacts?: string[]; classifierMs?: number; replyAttempts?: unknown[] } = {}
-): { signals?: VisitorSignals & { available: boolean }; priceStep?: string; businessFacts?: string[]; classifierMs?: number; replyAttempts?: unknown[] } {
+  extras: { priceStep?: string; businessFacts?: string[]; classifierMs?: number; replyAttempts?: unknown[]; leadStep?: string | null; leadStepOutcome?: string } = {}
+): { signals?: VisitorSignals & { available: boolean }; priceStep?: string; businessFacts?: string[]; classifierMs?: number; replyAttempts?: unknown[]; leadStep?: string | null; leadStepOutcome?: string } {
   if (requested !== true || !isTestTenant(settings)) return {};
   return { signals: { ...signals, available }, ...extras };
 }
