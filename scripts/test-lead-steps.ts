@@ -14,6 +14,7 @@ import {
   isDisengaging,
   isShortAnswer,
   LEAD_STEP_SENTENCES,
+  NEXT_STATED,
   nextLeadStep,
   replyAsksFor,
   requiredLeadItems,
@@ -82,7 +83,8 @@ check("a name asked twice and not given is let go; the next item comes", step(tw
 
 // A photo is asked once.
 const photoAsked = [...afterName, A("Could you share a photo of your teeth?"), V("i don't have"), A("No problem."), V("ok")];
-check("a photo is asked once only", step(photoAsked, { name: true, contact: true, photoSent: false }, { required: ["name", "contact", "photo"] }) === null);
+// Asked once and so done; with everything in, a short answer gets the next step.
+check("a photo is asked once only", step(photoAsked, { name: true, contact: true, photoSent: false }, { required: ["name", "contact", "photo"] })?.item === "next");
 
 // What comes first.
 check("a price question takes the turn", step(real, none, { priceStepDue: true }) === null);
@@ -90,6 +92,31 @@ check("so does impatience", step(real, none, { impatient: true }) === null);
 check("a second step back is respected: no step", step(real, none, { hesitating: true, hesitationRepeated: true }) === null);
 check("a first step back without a number: the contact", step(real, none, { hesitating: true })?.item === "contact");
 check("nothing left to ask: no step", step(real, { name: true, contact: true, photoSent: true }, { required: ["name", "contact", "photo"] }) === null);
+
+// ── When everything is collected: say what happens next ─────────────
+const complete = [...afterName, A("Thank you. Any health conditions we should know about?"), V("nothing")];
+const allKnown = { name: true, contact: true, photoSent: true };
+check(
+  "everything collected and a short answer: the 'next' step",
+  step(complete, allKnown, { required: ["name", "contact", "photo"] })?.item === "next"
+);
+check("but not without a number to point to", step(complete, { name: true, contact: false, photoSent: true }, { required: ["name", "photo"] }) === null);
+check("and not on a real answer", step([...afterName, A("Anything else?"), V("I would like to know more about the warranty please")], allKnown, { required: ["name", "contact", "photo"] }) === null);
+const nextAppended = ensureLeadStep("Anladık Mehmet, not ettik. Teşekkür ederiz.", { item: "next", disengaging: true }, { visitorMessages: ["merhaba, implant tedavisi düşünüyorum", "hiçbir şey"], chatLanguage: "Turkish" });
+check("a reply with no next step gets one, in the visitor's language", nextAppended.outcome === "appended" && nextAppended.reply.endsWith(LEAD_STEP_SENTENCES.tr.next), nextAppended.reply);
+// The endings of the 2026-11-29 run, judged by hand: four state the next step, four do not.
+for (const r of [
+  "Наша команда в TEST — Prof Clinic (automated runs) сможет обсудить с вами восстановление зубов и дальнейшую оценку.",
+  "سيواصل فريق TEST — Prof Clinic (automated runs) معك من هنا.",
+  "Ekibimiz, implant tedavinizi değerlendirmek için sizinle iletişime geçecek.",
+  "Nuestro equipo de TEST — Prof Clinic (automated runs) revisará tu caso para orientarte",
+]) check(`states the next step: "${r.slice(0, 40)}…"`, NEXT_STATED.test(r));
+for (const r of [
+  "Anladık Mehmet, herhangi bir sağlık durumunuz veya kullandığınız ilaç olmadığını not ettik. Teşekkür ederiz.",
+  "Thanks for letting us know, David. We’ll keep that in mind for your treatment assessment.",
+  "We understand, Sarah. It’s okay not to have the travel details worked out yet.",
+  "Thank you for clarifying, David. Our dental team will also need to assess your jawbone.",
+]) check(`does not: "${r.slice(0, 40)}…"`, !NEXT_STATED.test(r));
 
 // ── The check after the reply ───────────────────────────────────────
 const asked = ensureLeadStep("Lovely to hear. May I take your name?", { item: "name", disengaging: false }, { visitorMessages: ["dental implants"] });
@@ -112,6 +139,8 @@ for (const [lang, sentences] of Object.entries(LEAD_STEP_SENTENCES)) {
 // ── The state block while a step is due ─────────────────────────────
 const history = [GREETING, V("Dental treatment"), A("We offer dental treatments. What would you like help with?"), V("ok")];
 const withStep = buildConversationStateBlock(history, [], null, undefined, undefined, undefined, [], { item: "name", disengaging: true }) ?? "";
+const withNext = buildConversationStateBlock(history, [], null, undefined, undefined, undefined, [], { item: "next", disengaging: true }) ?? "";
+check("the 'next' step says what happens next, and not to wind down", /say plainly what happens next/.test(withNext) && /Do NOT wind down/.test(withNext));
 check("the block states the step", /NEXT STEP, decided for this turn: ask for their name/.test(withStep));
 check("and says not to close on short answers", /Do NOT close or wind down the conversation/.test(withStep));
 check("the offers rule no longer says to offer nothing", !/offer nothing/.test(withStep) && /The next step below is what to ask this turn/.test(withStep));

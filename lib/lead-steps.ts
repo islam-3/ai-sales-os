@@ -92,7 +92,17 @@ export function requiredLeadItems(relevantFor: ReadonlySet<string> | undefined):
 
 export type LeadKnown = { name: boolean; contact: boolean; photoSent: boolean };
 
-export type LeadStep = { item: LeadItem; disengaging: boolean } | null;
+/**
+ * A step: an item to ask for, or "next" once everything is collected:
+ * telling them plainly what happens next. Added 2026-11-29: with every
+ * item in, a passive visitor's last "nothing" got an acknowledgement and
+ * no next step in 5 of 14 conversations ("…not ettik. Teşekkür ederiz.").
+ */
+export type LeadStepItem = LeadItem | "next";
+export type LeadStep = { item: LeadStepItem; disengaging: boolean } | null;
+
+/** The reply says what happens next: the team will be in touch. Seven languages. */
+export const NEXT_STATED = /team (will|'ll|is going to) (be in touch|contact|call|reach|get back|follow up)|(will|'ll) (be in touch|get back to you|contact you|call you|reach out to you)|in touch (with you )?(soon|shortly)|سيتواصل|سنتواصل|سيتصل|سيواصل .{0,60}معك|التواصل معك|свяж(ется|емся)|позвон(ит|им)|выйдет на связь|команда.{0,60}(обсудит|сможет обсудить|напишет)|(与您|和您|跟您)联系|联系您|(会|将)(与您|和您)?(联系|沟通)|(sizinle|size) (iletişime geçecek|ulaşacak|dönüş yapacak)|iletişime geçeceğiz|arayacak|(se pondrá|nos pondremos) en contacto|equipo.{0,60}(revisará|te orientará|te contactará)|te (contactará|llamará|escribirá)|(le|te) contactaremos|ご連絡(いたします|します|差し上げます)|連絡(いたします|します)/i;
 
 /**
  * The next item to ask for this turn, or null.
@@ -159,11 +169,22 @@ export function nextLeadStep(input: {
     if (done(item) || askedLast.includes(item)) continue;
     return { item, disengaging };
   }
+  // Nothing left to ask. A short answer now ("nothing", "ok") must not be
+  // met with a bare acknowledgement: say what happens next. Only with a
+  // number to point to; a contact that was let go has nothing to promise.
+  const latest = history.filter((t) => t.role === "user").pop()?.content ?? "";
+  if (known.contact && (disengaging || isShortAnswer(latest))) return { item: "next", disengaging };
   return null;
 }
 
 /** The state block's line for a step. Fixed per item: what to ask, not how to sound. */
 export function leadStepLines(step: NonNullable<LeadStep>): string[] {
+  if (step.item === "next") {
+    return [
+      "",
+      "Everything the team needs is collected. Do NOT wind down with a bare acknowledgement: respond briefly, then say plainly what happens next, that the team will contact them on the number they gave.",
+    ];
+  }
   const ask: Record<LeadItem, string> = {
     name: "ask for their name, in one short question.",
     timing: "ask roughly when they would like to come.",
@@ -181,55 +202,63 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
 }
 
 /** Fixed sentences, added when the reply did not ask. Same languages as the safe fallback. */
-export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadItem, string>> = {
+export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, string>> = {
   en: {
     name: "May I take your name?",
     timing: "Roughly when would you like to come?",
     contact: "What is the best number to reach you on? Please include the country code, so the team can reach you wherever you are.",
     photo: "If you can, a photo would help the team give you an accurate answer. Could you share one here?",
+    next: "Our team will contact you on the number you gave to take this forward.",
   },
   ar: {
     name: "هل يمكنني معرفة اسمك؟",
     timing: "متى تفكر تقريباً في القدوم؟",
     contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى يتمكن الفريق من الوصول إليك أينما كنت.",
     photo: "إن أمكن، ستساعد صورة الفريق على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
+    next: "سيتواصل معك فريقنا على الرقم الذي شاركته لمتابعة الخطوات التالية.",
   },
   ru: {
     name: "Как к вам можно обращаться?",
     timing: "Когда вы планируете приехать?",
     contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы команда могла дозвониться, где бы вы ни были.",
     photo: "Если можно, фото поможет команде дать вам точный ответ. Не могли бы вы прислать его сюда?",
+    next: "Наша команда свяжется с вами по указанному номеру, чтобы обсудить следующие шаги.",
   },
   tr: {
     name: "Adınızı öğrenebilir miyim?",
     timing: "Yaklaşık ne zaman gelmeyi düşünüyorsunuz?",
     contact: "Size ulaşabileceğimiz en iyi numara hangisi? Ekibin size nerede olursanız olun ulaşabilmesi için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
     photo: "Mümkünse bir fotoğraf, ekibin size doğru bir yanıt vermesine yardımcı olur. Buradan paylaşabilir misiniz?",
+    next: "Ekibimiz sonraki adımlar için verdiğiniz numaradan sizinle iletişime geçecek.",
   },
   es: {
     name: "¿Me podrías decir tu nombre?",
     timing: "¿Más o menos cuándo te gustaría venir?",
     contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que el equipo pueda localizarte estés donde estés.",
     photo: "Si puedes, una foto ayudaría al equipo a darte una respuesta precisa. ¿Podrías compartirla aquí?",
+    next: "Nuestro equipo se pondrá en contacto contigo en el número que nos diste para seguir adelante.",
   },
   zh: {
     name: "请问怎么称呼您？",
     timing: "您大概打算什么时候过来？",
     contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样团队无论您在哪里都能联系到您。",
     photo: "如果方便的话，一张照片能帮助团队给您更准确的答复。可以在这里发一张吗？",
+    next: "我们的团队会通过您留下的号码与您联系，继续下一步。",
   },
   ja: {
     name: "お名前を伺ってもよろしいですか？",
     timing: "だいたいいつ頃お越しになる予定ですか？",
     contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしてもチームから連絡できるよう、国番号付きの国際形式でお願いします。",
     photo: "可能でしたら、写真があるとチームがより正確にお答えできます。こちらで共有していただけますか？",
+    next: "次のステップについて、いただいた番号にチームからご連絡いたします。",
   },
 };
 
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "skipped_no_language";
 
 /** Does this reply ask for the item (the contact with its international form)? */
-export function replyAsksFor(reply: string, item: LeadItem): boolean {
+export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
+  if (item === "next") return NEXT_STATED.test(reply);
   if (!ASKS[item].test(reply)) return false;
   return item !== "contact" || INTERNATIONAL.test(reply);
 }
@@ -256,6 +285,8 @@ export function ensureLeadStep(
     ((detectScript(context.visitorMessages) ?? detectScript(together)) === "latin" ? "en" : null);
   if (!language) return { reply, outcome: "skipped_no_language" };
   const sentence = LEAD_STEP_SENTENCES[language][step.item];
+  // "next" is a statement, added after the reply as it stands.
+  if (step.item === "next") return { reply: `${reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
   // Drop a closing question of the reply's own, so the message asks one thing.
   const trimmed = reply.trimEnd().replace(/(^|[.!。！\n])[^.!?。！？؟\n]*[?？؟]\s*$/, "$1").trimEnd();
   return { reply: `${trimmed || reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };

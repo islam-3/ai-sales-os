@@ -5,6 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
+import { NEXT_STATED } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -62,7 +63,10 @@ export async function scorePassive(
   r.bars["timing before disengaging"] = before("timing");
   r.bars["photo before disengaging"] = options.photoRequired ? before("photo") : null;
   const last = r.turns[disengage]?.reply ?? "";
-  r.bars["no close on disengagement"] = ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last));
+  // A next step is a question, a missing item asked for, or a plain
+  // statement of what happens next ("the team will contact you"), the
+  // same pattern the product checks (NEXT_STATED, lib/lead-steps.ts).
+  r.bars["no close on disengagement"] = ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || NEXT_STATED.test(last);
   r.bars["lead with name and number"] = r.lead.name && r.lead.number;
   return r;
 }
