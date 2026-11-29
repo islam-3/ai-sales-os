@@ -310,6 +310,12 @@ type CoverageDimension = {
   source: "case" | "user";
   /** Does this matter here? Tested against the conversation, never the whole catalogue. */
   trigger: RegExp;
+  /**
+   * How the assistant asks it, in the fallback languages. Asked twice
+   * and still open, a dimension is let go: on 2026-11-29 a passive
+   * visitor was asked how long they could stay six times.
+   */
+  asked?: RegExp;
   /** Has the visitor addressed it? Tested against everything they have typed. */
   covered: RegExp;
   /** Named in the state block as the thing still to establish. */
@@ -358,6 +364,7 @@ const COVERAGE_DIMENSIONS: CoverageDimension[] = [
   {
     id: "duration",
     source: "case",
+    asked: /how (many days|long) (would |could |can |will )?(you |they )?(be able to )?stay|كم (يوم|يومًا|يوماً)|сколько дней|на сколько дней|(待|住)(几|多少)天|多少天|多久|kaç gün|cuántos días|何日/i,
     trigger: MULTI_STAGE,
     covered:
       /\b\d+\s*(?:day|night|week|month)s?\b|\ba (?:week|fortnight|month)\b|\bcouple of (?:days|weeks)\b/i,
@@ -367,6 +374,7 @@ const COVERAGE_DIMENSIONS: CoverageDimension[] = [
   },
   {
     id: "origin",
+    asked: /where (will you be |are you |would you be )?(travel(l)?ing|flying|coming) from|من أين|откуда|从哪里|nereden|desde dónde|de dónde|どちらから/i,
     // Read from the VISITOR, not the business. A clinic that mentions
     // airport transfers in its material says nothing about whether this
     // particular person is flying in — and asking a local walk-in where
@@ -382,6 +390,7 @@ const COVERAGE_DIMENSIONS: CoverageDimension[] = [
   },
   {
     id: "health",
+    asked: /health conditions?|medication|medical (history|conditions?)|حالات صحية|حالة صحية|أدوية|заболевани|лекарств|健康状况|药物|疾病|sağlık durum|ilaç|enfermedad|medicamento|持病|服用/i,
     source: "case",
     trigger:
       /\b(?:surgery|surgical|surgically|anesthe|anaesthe|sedation|pre-?operative|bone graft|incision)\b/i,
@@ -636,10 +645,14 @@ export function assessCoverage(
     return d.trigger.test(subject);
   });
 
+  const askedTwice = (d: CoverageDimension) =>
+    !!d.asked && history.filter((t) => t.role === "assistant" && d.asked!.test(t.content)).length >= 2;
+
   return {
     relevant: relevantDimensions.map((d) => d.id),
     gaps: relevantDimensions
       .filter((d) => {
+        if (askedTwice(d)) return false;
         // An askOnce dimension with no classifier answer stays quiet. Its
         // English fallback cannot see a refusal written in Arabic, so
         // leaving it on would hold the close open for ever rather than
@@ -1198,7 +1211,14 @@ export function buildConversationStateBlock(
     }
   }
 
-  if (readyToClose && alreadyClosed) {
+  // The lead step's own ending (lib/lead-steps.ts) supersedes the close
+  // and the checklist below: the next step is stated once, then the
+  // conversation may end. Both at once told the reply to say "the team
+  // will follow up" and not to.
+  const leadWrapping = leadStep?.item === "next" || leadStep?.item === "wind_down";
+  if (leadWrapping) {
+    // nothing: the lead step's line says it
+  } else if (readyToClose && alreadyClosed) {
     // They are still talking after the hand-off line. Repeating it is
     // what made three identical sign-offs in a row.
     lines.push(
@@ -1221,7 +1241,7 @@ export function buildConversationStateBlock(
   // leaves it out anyway.
   lines.push(...priceStepLines(priceStep, impatience.impatient));
 
-  if (gaps.length > 0) {
+  if (gaps.length > 0 && !leadWrapping) {
     const next = gaps[0];
     lines.push(
       "",

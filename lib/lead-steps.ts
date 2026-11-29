@@ -17,7 +17,11 @@
 // an item asked twice and not given is let go.
 //
 // A visitor DISENGAGING ("ok" again, "nothing") moves to the next step;
-// it never ends the conversation. The step goes into the state block as
+// it never ends the conversation while an item is missing. Once every
+// item is in, the next step (the team will contact them) is stated
+// ONCE, and from then on the conversation may end naturally: a short,
+// warm reply that asks nothing new ("wind_down"). Before that, the same
+// sentence was appended to seven replies running. The step goes into the state block as
 // one fixed line, and after the reply ensureLeadStep checks it was asked
 // and, if not, adds a fixed sentence in the visitor's language, the same
 // way ensurePriceStep does.
@@ -63,6 +67,21 @@ export function isShortAnswer(message: string): boolean {
   return words === 1 || (words === 2 && m.length <= 10);
 }
 
+/**
+ * Once everything is collected, a little more counts as nothing new:
+ * three words ("nothing really"), or six characters in Chinese or
+ * Japanese. Earlier, a two-word answer like "dental implants" is a topic.
+ */
+export function isBriefAnswer(message: string): boolean {
+  const m = message.trim();
+  if (!m || QUESTION.test(m) || /\d/.test(m)) return false;
+  if (CJK.test(m)) return m.replace(/[\s，。！、]/g, "").length <= 6;
+  return m.split(/\s+/).length <= 3;
+}
+
+/** A phone number written by the visitor: seven digits or more. */
+const PHONE = /\+?\d[\d\s().-]{5,}\d/;
+
 type Turn = { role: string; content: string };
 
 /**
@@ -93,12 +112,13 @@ export function requiredLeadItems(relevantFor: ReadonlySet<string> | undefined):
 export type LeadKnown = { name: boolean; contact: boolean; photoSent: boolean };
 
 /**
- * A step: an item to ask for, or "next" once everything is collected:
- * telling them plainly what happens next. Added 2026-11-29: with every
+ * A step: an item to ask for; "next" once everything is collected,
+ * telling them plainly what happens next, once; then "wind_down", a
+ * short warm reply that asks nothing new. Added 2026-11-29: with every
  * item in, a passive visitor's last "nothing" got an acknowledgement and
  * no next step in 5 of 14 conversations ("…not ettik. Teşekkür ederiz.").
  */
-export type LeadStepItem = LeadItem | "next";
+export type LeadStepItem = LeadItem | "next" | "wind_down";
 export type LeadStep = { item: LeadStepItem; disengaging: boolean } | null;
 
 /** The reply says what happens next: the team will be in touch. Seven languages. */
@@ -137,24 +157,37 @@ export function nextLeadStep(input: {
   // ("David", "March"), not drifting off.
   const disengaging = isDisengaging(history) && askedLast.length === 0;
 
-  // Answered: asked, and the next visitor message said something.
-  const answeredAfterAsk = (item: LeadItem): boolean => {
+  // The visitor's message right after each ask for the item.
+  const answersTo = (item: LeadItem): string[] => {
+    const out: string[] = [];
     for (let i = 0; i < history.length; i++) {
       if (history[i].role !== "assistant" || !ASKS[item].test(history[i].content)) continue;
       const next = history.slice(i + 1).find((t) => t.role === "user");
-      if (next && !isShortAnswer(next.content)) return true;
+      if (next) out.push(next.content);
     }
-    return false;
+    return out;
   };
+  // What the conversation itself shows, not only the saved lead: the
+  // extraction saves a name a turn late, and the name was asked again
+  // right after "David" (2026-11-29, 3 of 14 conversations).
+  const contactGiven = known.contact || history.some((t) => t.role === "user" && PHONE.test(t.content));
   const done = (item: LeadItem): boolean => {
     if (askedCount(item) >= 2) return true; // asked twice, not given: let it go
     switch (item) {
-      case "name": return known.name;
-      case "contact": return known.contact;
+      // Answered when the reply to the ask is not a question back.
+      case "name": return known.name || answersTo("name").some((m) => !QUESTION.test(m));
+      case "contact": return contactGiven;
       case "photo": return known.photoSent || askedCount("photo") >= 1; // asked once is enough
-      case "timing": return answeredAfterAsk("timing");
+      case "timing": return answersTo("timing").some((m) => !isShortAnswer(m));
     }
   };
+
+  const latest = history.filter((t) => t.role === "user").pop()?.content ?? "";
+  const allIn = required.every((item) => done(item));
+  // The next step was stated, with everything in: let it end naturally.
+  if (allIn && contactGiven && replies.some((r) => NEXT_STATED.test(r.content))) {
+    return { item: "wind_down", disengaging };
+  }
 
   // Breathe after an ask the visitor answered, unless they are drifting off.
   if (askedLast.length > 0 && !disengaging) return null;
@@ -170,10 +203,9 @@ export function nextLeadStep(input: {
     return { item, disengaging };
   }
   // Nothing left to ask. A short answer now ("nothing", "ok") must not be
-  // met with a bare acknowledgement: say what happens next. Only with a
-  // number to point to; a contact that was let go has nothing to promise.
-  const latest = history.filter((t) => t.role === "user").pop()?.content ?? "";
-  if (known.contact && (disengaging || isShortAnswer(latest))) return { item: "next", disengaging };
+  // met with a bare acknowledgement: say what happens next, once. Only
+  // with a number to point to; a contact let go has nothing to promise.
+  if (contactGiven && (disengaging || isBriefAnswer(latest))) return { item: "next", disengaging };
   return null;
 }
 
@@ -182,7 +214,13 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
   if (step.item === "next") {
     return [
       "",
-      "Everything the team needs is collected. Do NOT wind down with a bare acknowledgement: respond briefly, then say plainly what happens next, that the team will contact them on the number they gave.",
+      "Everything the team needs is collected. Do NOT wind down with a bare acknowledgement: respond briefly, then say plainly what happens next, that the team will contact them on the number they gave. Ask nothing else.",
+    ];
+  }
+  if (step.item === "wind_down") {
+    return [
+      "",
+      "Everything is collected and you have already told them the team will contact them. Let the conversation end naturally: reply briefly and warmly, answer anything they asked, and ask nothing new. No new topics, and do not say again that the team will contact them.",
     ];
   }
   const ask: Record<LeadItem, string> = {
@@ -209,6 +247,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "What is the best number to reach you on? Please include the country code, so the team can reach you wherever you are.",
     photo: "If you can, a photo would help the team give you an accurate answer. Could you share one here?",
     next: "Our team will contact you on the number you gave to take this forward.",
+    wind_down: "You're welcome. We're here if anything else comes to mind.",
   },
   ar: {
     name: "هل يمكنني معرفة اسمك؟",
@@ -216,6 +255,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى يتمكن الفريق من الوصول إليك أينما كنت.",
     photo: "إن أمكن، ستساعد صورة الفريق على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
     next: "سيتواصل معك فريقنا على الرقم الذي شاركته لمتابعة الخطوات التالية.",
+    wind_down: "على الرحب والسعة. نحن هنا إن خطر لك أي شيء آخر.",
   },
   ru: {
     name: "Как к вам можно обращаться?",
@@ -223,6 +263,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы команда могла дозвониться, где бы вы ни были.",
     photo: "Если можно, фото поможет команде дать вам точный ответ. Не могли бы вы прислать его сюда?",
     next: "Наша команда свяжется с вами по указанному номеру, чтобы обсудить следующие шаги.",
+    wind_down: "Пожалуйста. Мы здесь, если появится что-то ещё.",
   },
   tr: {
     name: "Adınızı öğrenebilir miyim?",
@@ -230,6 +271,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "Size ulaşabileceğimiz en iyi numara hangisi? Ekibin size nerede olursanız olun ulaşabilmesi için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
     photo: "Mümkünse bir fotoğraf, ekibin size doğru bir yanıt vermesine yardımcı olur. Buradan paylaşabilir misiniz?",
     next: "Ekibimiz sonraki adımlar için verdiğiniz numaradan sizinle iletişime geçecek.",
+    wind_down: "Rica ederiz. Aklınıza başka bir şey gelirse buradayız.",
   },
   es: {
     name: "¿Me podrías decir tu nombre?",
@@ -237,6 +279,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que el equipo pueda localizarte estés donde estés.",
     photo: "Si puedes, una foto ayudaría al equipo a darte una respuesta precisa. ¿Podrías compartirla aquí?",
     next: "Nuestro equipo se pondrá en contacto contigo en el número que nos diste para seguir adelante.",
+    wind_down: "Con gusto. Aquí estamos si se te ocurre cualquier otra cosa.",
   },
   zh: {
     name: "请问怎么称呼您？",
@@ -244,6 +287,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样团队无论您在哪里都能联系到您。",
     photo: "如果方便的话，一张照片能帮助团队给您更准确的答复。可以在这里发一张吗？",
     next: "我们的团队会通过您留下的号码与您联系，继续下一步。",
+    wind_down: "不客气。如果您还想到什么，我们随时都在。",
   },
   ja: {
     name: "お名前を伺ってもよろしいですか？",
@@ -251,14 +295,30 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしてもチームから連絡できるよう、国番号付きの国際形式でお願いします。",
     photo: "可能でしたら、写真があるとチームがより正確にお答えできます。こちらで共有していただけますか？",
     next: "次のステップについて、いただいた番号にチームからご連絡いたします。",
+    wind_down: "どういたしまして。ほかに何かあれば、いつでもお知らせください。",
   },
 };
 
-export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "skipped_no_language";
+export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";
+
+/**
+ * A wind-down reply as it must be: without the next-step sentence again
+ * and, after a short answer, without a question. Sentences are removed,
+ * never rewritten. Empty means nothing of the reply is left.
+ */
+export function windDownReply(reply: string, latestVisitorMessage: string): string {
+  const noQuestions = isBriefAnswer(latestVisitorMessage) || isShortAnswer(latestVisitorMessage);
+  const sentences = reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]*\s*/g) ?? [];
+  return sentences
+    .filter((x) => !NEXT_STATED.test(x) && !(noQuestions && QUESTION.test(x)))
+    .join("")
+    .trim();
+}
 
 /** Does this reply ask for the item (the contact with its international form)? */
 export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
   if (item === "next") return NEXT_STATED.test(reply);
+  if (item === "wind_down") return !NEXT_STATED.test(reply) && !QUESTION.test(reply);
   if (!ASKS[item].test(reply)) return false;
   return item !== "contact" || INTERNATIONAL.test(reply);
 }
@@ -274,7 +334,15 @@ export function ensureLeadStep(
   context: { visitorMessages: string[]; chatLanguage?: string | null }
 ): { reply: string; outcome: LeadStepOutcome } {
   if (!step) return { reply, outcome: "not_needed" };
-  if (replyAsksFor(reply, step.item)) return { reply, outcome: "model_asked" };
+  const latest = context.visitorMessages[context.visitorMessages.length - 1] ?? "";
+  if (step.item === "wind_down") {
+    const kept = windDownReply(reply, latest);
+    if (kept === reply.trim()) return { reply, outcome: "model_asked" };
+    if (kept) return { reply: kept, outcome: "trimmed" };
+    // Nothing left: the warm line below, in their language.
+  } else if (replyAsksFor(reply, step.item)) {
+    return { reply, outcome: "model_asked" };
+  }
   // A passive visitor may have written nothing long enough to read a
   // script from ("ok", "طيب"), so the messages are also read together.
   const together = [context.visitorMessages.join(" ")];
@@ -285,6 +353,7 @@ export function ensureLeadStep(
     ((detectScript(context.visitorMessages) ?? detectScript(together)) === "latin" ? "en" : null);
   if (!language) return { reply, outcome: "skipped_no_language" };
   const sentence = LEAD_STEP_SENTENCES[language][step.item];
+  if (step.item === "wind_down") return { reply: sentence, outcome: "trimmed" };
   // "next" is a statement, added after the reply as it stands.
   if (step.item === "next") return { reply: `${reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
   // Drop a closing question of the reply's own, so the message asks one thing.

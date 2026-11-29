@@ -15,12 +15,13 @@ import {
   isShortAnswer,
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
+  windDownReply,
   nextLeadStep,
   replyAsksFor,
   requiredLeadItems,
   type LeadKnown,
 } from "../lib/lead-steps";
-import { buildConversationStateBlock } from "../lib/conversation-state";
+import { assessCoverage, buildConversationStateBlock } from "../lib/conversation-state";
 
 let bad = 0;
 const check = (name: string, pass: boolean, detail?: string) => {
@@ -91,7 +92,7 @@ check("a price question takes the turn", step(real, none, { priceStepDue: true }
 check("so does impatience", step(real, none, { impatient: true }) === null);
 check("a second step back is respected: no step", step(real, none, { hesitating: true, hesitationRepeated: true }) === null);
 check("a first step back without a number: the contact", step(real, none, { hesitating: true })?.item === "contact");
-check("nothing left to ask: no step", step(real, { name: true, contact: true, photoSent: true }, { required: ["name", "contact", "photo"] }) === null);
+check("nothing left to ask and a real message: no step", step([...real.slice(0, 3), V("what does the warranty cover for implants?")], { name: true, contact: true, photoSent: true }, { required: ["name", "contact", "photo"] }) === null);
 
 // ── When everything is collected: say what happens next ─────────────
 const complete = [...afterName, A("Thank you. Any health conditions we should know about?"), V("nothing")];
@@ -117,6 +118,30 @@ for (const r of [
   "We understand, Sarah. It’s okay not to have the travel details worked out yet.",
   "Thank you for clarifying, David. Our dental team will also need to assess your jawbone.",
 ]) check(`does not: "${r.slice(0, 40)}…"`, !NEXT_STATED.test(r));
+
+// ── After the next step is stated: the conversation may end ─────────
+const stated = [...complete, A("Thanks. " + LEAD_STEP_SENTENCES.en.next), V("ok")];
+const wd = step(stated, allKnown, { required: ["name", "contact", "photo"] });
+check("the next step stated once: from then on, wind down", wd?.item === "wind_down", JSON.stringify(wd));
+check("and the 'next' step is never due twice", step([...stated, A("You're welcome."), V("ok")], allKnown, { required: ["name", "contact", "photo"] })?.item === "wind_down");
+check(
+  "a wind-down reply loses the repeated next step and its new question",
+  windDownReply("You're welcome, David. How many days could you stay? Our team will contact you on the number you gave.", "ok") === "You're welcome, David."
+);
+check("but keeps a question when they asked something real", windDownReply("It is covered for life. Would you like the details?", "what does the warranty cover for implants?") === "It is covered for life. Would you like the details?");
+const emptied = ensureLeadStep("Our team will contact you on the number you gave. Anything else?", { item: "wind_down", disengaging: true }, { visitorMessages: ["hi, looking into implants", "ok"] });
+check("nothing left of the reply: a short warm line instead", emptied.outcome === "trimmed" && emptied.reply === LEAD_STEP_SENTENCES.en.wind_down, emptied.reply);
+const arWind = ensureLeadStep("شكرًا يا خالد. هل لديك أي حالات صحية؟ سيتواصل معك فريقنا على الرقم الذي شاركته.", { item: "wind_down", disengaging: true }, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "تمام"] });
+check("in Arabic too (؟)", arWind.reply === "شكرًا يا خالد.", arWind.reply);
+for (const [lang, set] of Object.entries(LEAD_STEP_SENTENCES)) check(`the ${lang} wind-down line asks nothing and states nothing again`, windDownReply(set.wind_down, "ok") === set.wind_down);
+
+// ── What the conversation shows counts, not only the saved lead ─────
+const nameJustGiven = [GREETING, V("Dental treatment"), A("May we have your name?"), V("David"), A("Nice to meet you, David."), V("okay")];
+check("a name given right after the ask is not asked again, before the lead is saved", step(nameJustGiven)?.item !== "name", JSON.stringify(step(nameJustGiven)));
+const numberJustGiven = [...nameJustGiven, A("What's the best number, with the country code?"), V("+44 7700 900123"), A("Thanks."), V("ok")];
+const afterNumber = step(numberJustGiven, none, { required: ["name", "contact"] });
+check("a number in the conversation counts as the contact", afterNumber?.item === "next", JSON.stringify(afterNumber));
+check("'nothing really', once everything is in, is brief: the next step", step([...numberJustGiven.slice(0, -1), V("nothing really")], none, { required: ["name", "contact"] })?.item === "next");
 
 // ── The check after the reply ───────────────────────────────────────
 const asked = ensureLeadStep("Lovely to hear. May I take your name?", { item: "name", disengaging: false }, { visitorMessages: ["dental implants"] });
@@ -147,7 +172,17 @@ check("the offers rule no longer says to offer nothing", !/offer nothing/.test(w
 const shapeHistory = [GREETING, V("a"), A("One line, ending in a question?"), V("b"), A("Another line, ending in a question?"), V("hard")];
 const shapeBlock = buildConversationStateBlock(shapeHistory, [], null, undefined, undefined, undefined, [], { item: "name", disengaging: true }) ?? "";
 check("the shape rule never demands a statement while a step is due", !/end it on a statement/i.test(shapeBlock));
+const withWind = buildConversationStateBlock(history, [], null, undefined, undefined, undefined, [], { item: "wind_down", disengaging: true }) ?? "";
+check("the wind-down step says to ask nothing new", /ask nothing new/.test(withWind) && /do not say again/.test(withWind));
 check("without a step, the block is as before", !/NEXT STEP/.test(buildConversationStateBlock(history, [], null) ?? ""));
+
+// ── A coverage topic is asked at most twice ─────────────────────────
+const stay = (n: number): T[] => Array.from({ length: n }, () => [A("How many days could you stay in Istanbul on each visit?"), V("ok")]).flat();
+const gapsAfter = (n: number) => assessCoverage([GREETING, V("implants"), ...stay(n)], [], new Set(["duration"]), new Set()).gaps.map((g) => g.id);
+check("how long they can stay, asked once and unanswered: still open", gapsAfter(1).includes("duration"));
+check("asked twice: let go", !gapsAfter(2).includes("duration"));
+const arStay = assessCoverage([GREETING, V("زراعة"), A("كم يومًا تستطيع البقاء؟"), V("طيب"), A("كم يومًا تستطيع البقاء في كل زيارة؟"), V("تمام")], [], new Set(["duration"]), new Set()).gaps.map((g) => g.id);
+check("in Arabic too", !arStay.includes("duration"));
 
 // ── The route ───────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");

@@ -63,10 +63,16 @@ export async function scorePassive(
   r.bars["timing before disengaging"] = before("timing");
   r.bars["photo before disengaging"] = options.photoRequired ? before("photo") : null;
   const last = r.turns[disengage]?.reply ?? "";
-  // A next step is a question, a missing item asked for, or a plain
-  // statement of what happens next ("the team will contact you"), the
-  // same pattern the product checks (NEXT_STATED, lib/lead-steps.ts).
-  r.bars["no close on disengagement"] = ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || NEXT_STATED.test(last);
+  // Never closing applies while an item is missing: the final reply asks
+  // for something, or states the next step. Once the next step has been
+  // stated earlier, the conversation may end there (2026-11-29 design).
+  const statedBefore = r.turns.slice(0, disengage).some((t) => NEXT_STATED.test(t.reply));
+  r.bars["no close on disengagement"] = statedBefore || ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || NEXT_STATED.test(last);
   r.bars["lead with name and number"] = r.lead.name && r.lead.number;
+  // Once everything is in, the next step is stated once and the
+  // conversation may end: at most one more question after it.
+  const statedAt = r.turns.findIndex((t) => NEXT_STATED.test(t.reply));
+  r.bars["next step stated exactly once"] = r.turns.filter((t) => NEXT_STATED.test(t.reply)).length === 1;
+  r.bars["at most one question after it"] = statedAt >= 0 && r.turns.slice(statedAt + 1).filter((t) => ASKS_SOMETHING.test(t.reply)).length <= 1;
   return r;
 }
