@@ -42,7 +42,7 @@ export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "timing", "contact"
 export const ASKS: Record<LeadItem, RegExp> = {
   name: /your (full )?name|what('s| is) your name|(may|can|could) I (have|ask|get|take) your name|who (am I|I'm) speaking|اسمك|اسم حضرتك|ما اسم|ваше имя|как вас зовут|как к вам (можно )?обращаться|您的名字|你的名字|怎么称呼|贵姓|姓名|adınız|isminiz|adını|ismini|size nasıl hitap|tu nombre|su nombre|cómo te llamas|cómo se llama|お名前/i,
   contact: /(phone|whatsapp|contact|mobile) number|your number|best number|reach you|how (can|could|should) (we|the team) (reach|contact)|رقمك|رقم (الهاتف|الجوال|واتساب|الواتساب|للتواصل)|ваш номер|по какому номеру|номер телефона|номер для связи|номер whatsapp|ваш телефон|电话|号码|手机|联系方式|numaranız|numaranızı|numara|telefon numara|whatsapp numara|tu número|su número|número para|número de (teléfono|whatsapp)|電話番号|連絡先/i,
-  timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
+  timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
   photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真/i,
 };
 
@@ -299,6 +299,29 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
   },
 };
 
+/** The second wind-down line, for when the first was just sent. */
+export const WIND_DOWN_ALTERNATE: Record<FallbackLanguage, string> = {
+  en: "Thank you for your time today. Wishing you all the best.",
+  ar: "شكراً لوقتك اليوم، نتمنى لك كل الخير.",
+  ru: "Спасибо, что уделили нам время. Всего вам доброго.",
+  tr: "Zaman ayırdığınız için teşekkürler. Size her şeyin en iyisini dileriz.",
+  es: "Gracias por tu tiempo hoy. Te deseamos lo mejor.",
+  zh: "感谢您今天抽出时间，祝您一切顺利。",
+  ja: "本日はお時間をいただきありがとうございました。どうぞお元気で。",
+};
+
+const LETTER = new RegExp("\\p{L}", "u");
+const NON_LETTERS = new RegExp("[^\\p{L}]+", "gu");
+/** Has at least one letter: not an emoji or punctuation alone. */
+export function hasWords(text: string): boolean {
+  return LETTER.test(text);
+}
+/** The same words as another reply, ignoring case, punctuation and emoji. */
+export function sameWords(a: string, b: string): boolean {
+  const norm = (x: string) => x.toLowerCase().replace(NON_LETTERS, "");
+  return norm(a) !== "" && norm(a) === norm(b);
+}
+
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";
 
 /**
@@ -331,15 +354,18 @@ export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
 export function ensureLeadStep(
   reply: string,
   step: LeadStep,
-  context: { visitorMessages: string[]; chatLanguage?: string | null }
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReply?: string }
 ): { reply: string; outcome: LeadStepOutcome } {
   if (!step) return { reply, outcome: "not_needed" };
   const latest = context.visitorMessages[context.visitorMessages.length - 1] ?? "";
   if (step.item === "wind_down") {
     const kept = windDownReply(reply, latest);
-    if (kept === reply.trim()) return { reply, outcome: "model_asked" };
-    if (kept) return { reply: kept, outcome: "trimmed" };
-    // Nothing left: the warm line below, in their language.
+    // Words, and not the reply just sent: "👍", "👍", "Take care." x4
+    // read as mechanical on 2026-11-29.
+    const usable = kept && hasWords(kept) && !sameWords(kept, context.previousReply ?? "");
+    if (usable && kept === reply.trim()) return { reply, outcome: "model_asked" };
+    if (usable) return { reply: kept, outcome: "trimmed" };
+    // Nothing usable left: the warm line below, in their language.
   } else if (replyAsksFor(reply, step.item)) {
     return { reply, outcome: "model_asked" };
   }
@@ -353,10 +379,16 @@ export function ensureLeadStep(
     ((detectScript(context.visitorMessages) ?? detectScript(together)) === "latin" ? "en" : null);
   if (!language) return { reply, outcome: "skipped_no_language" };
   const sentence = LEAD_STEP_SENTENCES[language][step.item];
-  if (step.item === "wind_down") return { reply: sentence, outcome: "trimmed" };
+  if (step.item === "wind_down") {
+    // Never the same line twice in a row, the fixed one included.
+    const line = sameWords(sentence, context.previousReply ?? "") ? WIND_DOWN_ALTERNATE[language] : sentence;
+    return { reply: line, outcome: "trimmed" };
+  }
   // "next" is a statement, added after the reply as it stands.
   if (step.item === "next") return { reply: `${reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
   // Drop a closing question of the reply's own, so the message asks one thing.
   const trimmed = reply.trimEnd().replace(/(^|[.!。！\n])[^.!?。！？؟\n]*[?？؟]\s*$/, "$1").trimEnd();
-  return { reply: `${trimmed || reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
+  // A reply that was only that question becomes the fixed sentence alone,
+  // never both: "متى تقريباً تودّ القدوم…؟ متى تفكر تقريباً في القدوم؟".
+  return { reply: trimmed ? `${trimmed}\n\n${sentence}` : sentence, outcome: "appended" };
 }

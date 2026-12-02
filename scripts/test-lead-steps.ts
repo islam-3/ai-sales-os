@@ -15,7 +15,9 @@ import {
   isShortAnswer,
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
+  sameWords,
   windDownReply,
+  WIND_DOWN_ALTERNATE,
   nextLeadStep,
   replyAsksFor,
   requiredLeadItems,
@@ -135,6 +137,24 @@ const arWind = ensureLeadStep("شكرًا يا خالد. هل لديك أي حا
 check("in Arabic too (؟)", arWind.reply === "شكرًا يا خالد.", arWind.reply);
 for (const [lang, set] of Object.entries(LEAD_STEP_SENTENCES)) check(`the ${lang} wind-down line asks nothing and states nothing again`, windDownReply(set.wind_down, "ok") === set.wind_down);
 
+// The wind-down of 2026-11-29: "👍", "👍", "Take care." four times.
+const wdCtx = (previousReply: string) => ({ visitorMessages: ["hi, looking into implants", "ok"], previousReply });
+const thumbs = ensureLeadStep("👍", { item: "wind_down", disengaging: true }, wdCtx("Take care, David."));
+check("an emoji-only wind-down reply becomes a line in words", thumbs.reply === LEAD_STEP_SENTENCES.en.wind_down, thumbs.reply);
+const again = ensureLeadStep("Take care, David.", { item: "wind_down", disengaging: true }, wdCtx("Take care, David!"));
+check("the reply just sent is not sent again", again.reply === LEAD_STEP_SENTENCES.en.wind_down, again.reply);
+const twiceFixed = ensureLeadStep("😊", { item: "wind_down", disengaging: true }, wdCtx(LEAD_STEP_SENTENCES.en.wind_down));
+check("nor the fixed line twice running: the alternate", twiceFixed.reply === WIND_DOWN_ALTERNATE.en, twiceFixed.reply);
+check("a fresh reply in words is left alone", ensureLeadStep("Take care, David.", { item: "wind_down", disengaging: true }, wdCtx("You're very welcome.")).outcome === "model_asked");
+const arRose = ensureLeadStep("🌷", { item: "wind_down", disengaging: true }, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "طيب"], previousReply: "بكل سرور يا خالد 🌷" });
+check("in Arabic too", arRose.reply === LEAD_STEP_SENTENCES.ar.wind_down, arRose.reply);
+for (const [lang, line] of Object.entries(WIND_DOWN_ALTERNATE)) check(`the ${lang} alternate differs from the first line and asks nothing`, !sameWords(line, LEAD_STEP_SENTENCES[lang as keyof typeof LEAD_STEP_SENTENCES].wind_down) && windDownReply(line, "ok") === line);
+
+// The Arabic double question of 2026-11-29.
+check("the model's Arabic timing wording counts as asking", replyAsksFor("متى تقريباً تودّ القدوم إلى إسطنبول للعلاج؟", "timing"));
+const onlyQ = ensureLeadStep("كم سنّاً فقدت؟", { item: "timing", disengaging: true }, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "تمام"] });
+check("a reply that is only another question becomes the fixed sentence alone, one question", onlyQ.reply === LEAD_STEP_SENTENCES.ar.timing, onlyQ.reply);
+
 // ── What the conversation shows counts, not only the saved lead ─────
 const nameJustGiven = [GREETING, V("Dental treatment"), A("May we have your name?"), V("David"), A("Nice to meet you, David."), V("okay")];
 check("a name given right after the ask is not asked again, before the lead is saved", step(nameJustGiven)?.item !== "name", JSON.stringify(step(nameJustGiven)));
@@ -188,6 +208,7 @@ check("in Arabic too", !arStay.includes("duration"));
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
 check("hands it to the state block", /businessFacts,\n\s+leadStep\n\s+\);/.test(route));
+check("hands the check the reply just sent", /previousReply: \[\.\.\.\(history \?\? \[\]\)\]\.reverse\(\)\.find\(\(row\) => row\.role === "assistant"\)\?\.content/.test(route));
 check("checks it after the reply, before the leak check", route.indexOf("ensureLeadStep(") > 0 && route.indexOf("ensureLeadStep(") < route.indexOf("containsInternalState(candidate"));
 check("records what decided the turn on its row, apart from the insert", /\.update\(\{ meta \}\)\.eq\("id", assistantRowId\)/.test(route) && route.indexOf(".insert(rowsToInsert)") < route.indexOf(".update({ meta })"));
 

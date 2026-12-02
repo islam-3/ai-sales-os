@@ -993,6 +993,7 @@ async function handleChat(body: Record<string, unknown>) {
   const led = priced === null ? null : ensureLeadStep(priced.reply, leadStep, {
     visitorMessages: visitorSoFar,
     chatLanguage: tenant.settings.chat_language,
+    previousReply: [...(history ?? [])].reverse().find((row) => row.role === "assistant")?.content,
   });
   if (led && led.outcome !== "not_needed" && led.outcome !== "model_asked") {
     console.warn("[lead] reply did not ask the lead step", { sessionId, tenantId, item: leadStep?.item, outcome: led.outcome });
