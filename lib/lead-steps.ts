@@ -8,8 +8,12 @@
 // asking for them was left to the base prompt's "when the conversation
 // feels comfortable". A passive visitor never makes it feel comfortable.
 //
-// So the order is decided here, in waves: name → timing → contact →
-// photo. Name and contact are always needed. Timing and the photo are
+// So the order is decided here, in waves: name → understand → timing →
+// contact → photo. "understand" (2026-12-04) is one short question about
+// their situation, what they hope to achieve or how it affects them: on
+// prof-clinic the waves had filled every turn and the assistant never
+// showed it understood the visitor. It takes the turn after the name,
+// which asked nothing, so the conversation is no longer. Name and contact are always needed. Timing and the photo are
 // needed only where the business's own material calls for them (the
 // meaning-based coverage relevance, "dates" and "photos"), so nothing
 // here names an industry. One item a turn; a turn to breathe after an
@@ -30,9 +34,10 @@
 
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
 import { detectScript } from "./visitor-language";
+import { hasValidPhone, normaliseDigits } from "./phone-number";
 
-export type LeadItem = "name" | "timing" | "contact" | "photo";
-export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "timing", "contact", "photo"];
+export type LeadItem = "name" | "understand" | "timing" | "contact" | "photo";
+export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "understand", "timing", "contact", "photo"];
 
 /**
  * How each item is asked for, by phrase, in the seven fallback languages.
@@ -42,9 +47,14 @@ export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "timing", "contact"
 export const ASKS: Record<LeadItem, RegExp> = {
   name: /your (full )?name|what('s| is) your name|(may|can|could) I (have|ask|get|take) your name|who (am I|I'm) speaking|اسمك|اسم حضرتك|ما اسم|ваше имя|как вас зовут|как к вам (можно )?обращаться|您的名字|你的名字|怎么称呼|贵姓|姓名|adınız|isminiz|adını|ismini|size nasıl hitap|tu nombre|su nombre|cómo te llamas|cómo se llama|お名前/i,
   contact: /(phone|whatsapp|contact|mobile) number|your number|best number|reach you|how (can|could|should) (we|the team) (reach|contact)|رقمك|رقم (الهاتف|الجوال|واتساب|الواتساب|للتواصل)|ваш номер|по какому номеру|номер телефона|номер для связи|номер whatsapp|ваш телефон|电话|号码|手机|联系方式|numaranız|numaranızı|numara|telefon numara|whatsapp numara|tu número|su número|número para|número de (teléfono|whatsapp)|電話番号|連絡先/i,
+  // Generic for any business: the goal, or how the situation affects them.
+  understand: /hoping to (achieve|change|get|improve)|hope to (achieve|change|get)|what (would|do) you (most )?(like|want|hope) to (achieve|change|improve)|main thing you|how (is|has) (it|this|that|the [a-z ]{1,30}) (been )?affect|affecting you|what has (that|it|this) been like|matters? (most )?to you|your (main )?goal|يؤثر عليك|أثّر عليك|أثر عليك|تأمل في تحقيق|تأمل أن|هدفك|влияет|повлиял|добиться|чего вам (больше всего )?хочется|最希望|想达到|影响|başarmayı|etkiliyor|etkiledi|umuyorsunuz|conseguir|afectando|afectado|esperas lograr|かなえたい|影響/i,
   timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
   photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真/i,
 };
+
+/** Asking the visitor to double-check a number that looks wrong. */
+export const NUMBER_CHECK = /double-check|doesn't look (quite )?right|does not look (quite )?right|check (the|that|your) number|غير صحيح|التأكد منه|проверить (его|номер)|kontrol edebilir|doğru görünmüyor|revisarlo|no parece del todo|再确认|确认一下|ご確認/i;
 
 /** A request for the number that also says it must be in international form. */
 export const INTERNATIONAL = /country code|international|\+\d|رمز (البلد|الدولة)|كود الدولة|الصيغة الدولية|код страны|международн|国家代码|国际|区号|ülke kodu|uluslararası|código de país|prefijo|formato internacional|国番号|国際形式/i;
@@ -79,8 +89,89 @@ export function isBriefAnswer(message: string): boolean {
   return m.split(/\s+/).length <= 3;
 }
 
-/** A phone number written by the visitor: seven digits or more. */
+/** A phone number written by the visitor: seven digits or more, in any script. */
 const PHONE = /\+?\d[\d\s().-]{5,}\d/;
+const hasNumber = (text: string) => PHONE.test(normaliseDigits(text));
+
+const WORDS_TO_SHARE = 10;
+const CJK_CHARS_TO_SHARE = 16;
+/** Long enough to be someone telling you about their situation. */
+function isShare(message: string): boolean {
+  const m = message.trim();
+  if (!m || hasNumber(m)) return false;
+  if (CJK.test(m)) return m.replace(/[\s，。！、？]/g, "").length >= CJK_CHARS_TO_SHARE;
+  return m.split(/\s+/).length >= WORDS_TO_SHARE;
+}
+
+/** The asks that are about a detail, not about them. */
+const DETAIL_ITEMS: readonly LeadItem[] = ["name", "timing", "contact", "photo"];
+
+/**
+ * The first message in which the visitor told us about their situation
+ * unprompted: long, and not an answer to a request for a detail.
+ */
+export function sharedSituation(history: { role: string; content: string }[]): string | null {
+  for (let i = 0; i < history.length; i++) {
+    const t = history[i];
+    if (t.role !== "user" || !isShare(t.content)) continue;
+    const before = history.slice(0, i).reverse().find((x) => x.role === "assistant")?.content ?? "";
+    if (DETAIL_ITEMS.some((item) => ASKS[item].test(before))) continue;
+    return t.content.trim();
+  }
+  return null;
+}
+
+/** The replies that can carry the understand question: after the visitor's need. */
+function repliesAfterNeed(history: { role: string; content: string }[]): string[] {
+  let seen = 0;
+  const out: string[] = [];
+  for (const t of history) {
+    if (t.role === "user") seen++;
+    else if (seen >= 2) out.push(t.content);
+  }
+  return out;
+}
+
+/**
+ * What the visitor hopes to achieve, in their own words, for the team:
+ * their answer to the understand question, or what they shared unprompted.
+ */
+export function visitorGoal(history: { role: string; content: string }[]): string | null {
+  let seen = 0;
+  for (let i = 0; i < history.length; i++) {
+    const t = history[i];
+    if (t.role === "user") { seen++; continue; }
+    if (seen < 2 || !ASKS.understand.test(t.content)) continue;
+    const answer = history.slice(i + 1).find((x) => x.role === "user")?.content.trim();
+    if (answer && !isShortAnswer(answer) && !QUESTION.test(answer)) return answer;
+  }
+  return sharedSituation(history);
+}
+
+/** The latest message, when it is the visitor telling us about their situation: reflect it back. */
+export function reflectionDue(history: { role: string; content: string }[]): string | null {
+  const latest = [...history].reverse().find((t) => t.role === "user");
+  if (!latest) return null;
+  const shared = sharedSituation(history);
+  return shared !== null && shared === latest.content.trim() ? shared : null;
+}
+
+const CONTENT_WORD = new RegExp("\\p{L}{4,}", "gu");
+/**
+ * Does the reply take up what they said? At least one of their content
+ * words (four letters or more), or a two-character run of theirs in
+ * Chinese or Japanese. Checked and logged; a reflection cannot be
+ * written generically, so a miss is never rewritten.
+ */
+export function reflects(reply: string, shared: string): boolean {
+  const r = reply.toLowerCase();
+  if (CJK.test(shared)) {
+    const s = shared.replace(/[\s，。！、？]/g, "");
+    for (let i = 0; i + 2 <= s.length; i++) if (r.includes(s.slice(i, i + 2))) return true;
+    return false;
+  }
+  return (shared.toLowerCase().match(CONTENT_WORD) ?? []).some((w) => r.includes(w));
+}
 
 type Turn = { role: string; content: string };
 
@@ -103,13 +194,20 @@ export function requiredLeadItems(relevantFor: ReadonlySet<string> | undefined):
   return LEAD_ITEM_ORDER.filter(
     (item) =>
       item === "name" ||
+      item === "understand" ||
       item === "contact" ||
       (item === "timing" && !!relevantFor && (relevantFor.has("dates") || relevantFor.has("duration"))) ||
       (item === "photo" && !!relevantFor && relevantFor.has("photos"))
   );
 }
 
-export type LeadKnown = { name: boolean; contact: boolean; photoSent: boolean };
+export type LeadKnown = {
+  name: boolean;
+  contact: boolean;
+  photoSent: boolean;
+  /** The contact as saved on the lead, to judge the number's validity. */
+  contactText?: string | null;
+};
 
 /**
  * A step: an item to ask for; "next" once everything is collected,
@@ -118,7 +216,7 @@ export type LeadKnown = { name: boolean; contact: boolean; photoSent: boolean };
  * item in, a passive visitor's last "nothing" got an acknowledgement and
  * no next step in 5 of 14 conversations ("…not ettik. Teşekkür ederiz.").
  */
-export type LeadStepItem = LeadItem | "next" | "wind_down";
+export type LeadStepItem = LeadItem | "contact_check" | "next" | "wind_down";
 export type LeadStep = { item: LeadStepItem; disengaging: boolean } | null;
 
 /** The reply says what happens next: the team will be in touch. Seven languages. */
@@ -155,7 +253,9 @@ export function nextLeadStep(input: {
   const askedLast = LEAD_ITEM_ORDER.filter((item) => ASKS[item].test(lastReply));
   // A short reply to a reply that asked for a lead item is an answer
   // ("David", "March"), not drifting off.
-  const disengaging = isDisengaging(history) && askedLast.length === 0;
+  // Not so for the understand question: "nothing" to "how is it
+  // affecting you?" is drifting off.
+  const disengaging = isDisengaging(history) && askedLast.every((item) => item === "understand");
 
   // The visitor's message right after each ask for the item.
   const answersTo = (item: LeadItem): string[] => {
@@ -170,13 +270,26 @@ export function nextLeadStep(input: {
   // What the conversation itself shows, not only the saved lead: the
   // extraction saves a name a turn late, and the name was asked again
   // right after "David" (2026-11-29, 3 of 14 conversations).
-  const contactGiven = known.contact || history.some((t) => t.role === "user" && PHONE.test(t.content));
+  const numbers = history.filter((t) => t.role === "user" && hasNumber(t.content)).map((t) => t.content);
+  const contactGiven = known.contact || numbers.length > 0;
+  // The latest number they wrote cannot be real for its country (or has
+  // no country code to judge it by): asked once to double-check, never
+  // held on. "+1222222222222222222" went through on 2026-12-03.
+  const latestNumber = numbers[numbers.length - 1];
+  const numberInvalid =
+    latestNumber !== undefined
+      ? !hasValidPhone(latestNumber)
+      : !!known.contactText && hasNumber(known.contactText) && !hasValidPhone(known.contactText);
+  const checkAsked = replies.filter((r) => NUMBER_CHECK.test(r.content)).length > 0;
+  const understandAsked = repliesAfterNeed(history).some((r) => ASKS.understand.test(r));
   const done = (item: LeadItem): boolean => {
-    if (askedCount(item) >= 2) return true; // asked twice, not given: let it go
+    if (item !== "understand" && askedCount(item) >= 2) return true; // asked twice, not given: let it go
     switch (item) {
       // Answered when the reply to the ask is not a question back.
       case "name": return known.name || answersTo("name").some((m) => !QUESTION.test(m));
-      case "contact": return contactGiven;
+      // Asked once, or already told unprompted (then reflected, not asked).
+      case "understand": return understandAsked || sharedSituation(history) !== null;
+      case "contact": return contactGiven && (!numberInvalid || checkAsked);
       case "photo": return known.photoSent || askedCount("photo") >= 1; // asked once is enough
       case "timing": return answersTo("timing").some((m) => !isShortAnswer(m));
     }
@@ -189,8 +302,20 @@ export function nextLeadStep(input: {
     return { item: "wind_down", disengaging };
   }
 
-  // Breathe after an ask the visitor answered, unless they are drifting off.
-  if (askedLast.length > 0 && !disengaging) return null;
+  // A number that cannot be real: ask once to double-check it.
+  if (numberInvalid && !checkAsked && required.includes("contact")) {
+    return { item: "contact_check", disengaging };
+  }
+
+  // Breathe after an ask the visitor answered, unless they are drifting
+  // off. The turn after the name carries the understand question: it
+  // asked nothing before, so the conversation does not get longer.
+  if (askedLast.length > 0 && !disengaging) {
+    if (askedLast.includes("name") && required.includes("understand") && !done("understand")) {
+      return { item: "understand", disengaging };
+    }
+    return null;
+  }
 
   // Someone stepping back without a number: the one thing that keeps them reachable.
   if (input.hesitating && !known.contact && required.includes("contact")) {
@@ -209,6 +334,14 @@ export function nextLeadStep(input: {
   return null;
 }
 
+/** The state block's line when they have just told us about their situation. */
+export function reflectionLines(shared: string): string[] {
+  return [
+    "",
+    `They have just told you about their own situation: «${shared.slice(0, 300)}». Begin your reply by reflecting it back specifically, in their own terms: what it means for them. One sentence, before anything else.`,
+  ];
+}
+
 /** The state block's line for a step. Fixed per item: what to ask, not how to sound. */
 export function leadStepLines(step: NonNullable<LeadStep>): string[] {
   if (step.item === "next") {
@@ -223,8 +356,17 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
       "Everything is collected and you have already told them the team will contact them. Let the conversation end naturally: reply briefly and warmly, answer anything they asked, and ask nothing new. No new topics, and do not say again that the team will contact them.",
     ];
   }
+  if (step.item === "contact_check") {
+    return [
+      "",
+      "The number they gave does not look valid for its country (too many or too few digits, or no country code). Ask them once, kindly, to double-check it, including the country code. Do not hold the conversation on it.",
+      "NEXT STEP, decided for this turn: ask them to double-check the number. End your message with that question.",
+    ];
+  }
   const ask: Record<LeadItem, string> = {
     name: "ask for their name, in one short question.",
+    understand:
+      "ask ONE short question about their situation: what they most hope to achieve, or how the problem affects them day to day. Warm and specific to what they said; no list, no other question.",
     timing: "ask roughly when they would like to come.",
     contact:
       "ask for the best number to reach them, in full international form with the country code, and say why in passing: the team may contact them from abroad.",
@@ -243,56 +385,70 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
 export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, string>> = {
   en: {
     name: "May I take your name?",
+    understand: "What's the main thing you're hoping to achieve, and how is the current situation affecting you?",
     timing: "Roughly when would you like to come?",
     contact: "What is the best number to reach you on? Please include the country code, so the team can reach you wherever you are.",
+    contact_check: "That number doesn't look quite right. Could you double-check it, including the country code?",
     photo: "If you can, a photo would help the team give you an accurate answer. Could you share one here?",
     next: "Our team will contact you on the number you gave to take this forward.",
     wind_down: "You're welcome. We're here if anything else comes to mind.",
   },
   ar: {
     name: "هل يمكنني معرفة اسمك؟",
+    understand: "ما أهم شيء تأمل في تحقيقه، وكيف يؤثر عليك الوضع الحالي؟",
     timing: "متى تفكر تقريباً في القدوم؟",
     contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى يتمكن الفريق من الوصول إليك أينما كنت.",
+    contact_check: "يبدو أن هذا الرقم غير صحيح. هل يمكنك التأكد منه مع رمز البلد؟",
     photo: "إن أمكن، ستساعد صورة الفريق على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
     next: "سيتواصل معك فريقنا على الرقم الذي شاركته لمتابعة الخطوات التالية.",
     wind_down: "على الرحب والسعة. نحن هنا إن خطر لك أي شيء آخر.",
   },
   ru: {
     name: "Как к вам можно обращаться?",
+    understand: "Чего вам больше всего хочется добиться и как нынешняя ситуация на вас влияет?",
     timing: "Когда вы планируете приехать?",
     contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы команда могла дозвониться, где бы вы ни были.",
+    contact_check: "Похоже, в номере ошибка. Не могли бы вы проверить его вместе с кодом страны?",
     photo: "Если можно, фото поможет команде дать вам точный ответ. Не могли бы вы прислать его сюда?",
     next: "Наша команда свяжется с вами по указанному номеру, чтобы обсудить следующие шаги.",
     wind_down: "Пожалуйста. Мы здесь, если появится что-то ещё.",
   },
   tr: {
     name: "Adınızı öğrenebilir miyim?",
+    understand: "En çok neyi başarmayı umuyorsunuz ve mevcut durum sizi nasıl etkiliyor?",
     timing: "Yaklaşık ne zaman gelmeyi düşünüyorsunuz?",
     contact: "Size ulaşabileceğimiz en iyi numara hangisi? Ekibin size nerede olursanız olun ulaşabilmesi için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
+    contact_check: "Bu numara pek doğru görünmüyor. Ülke koduyla birlikte kontrol edebilir misiniz?",
     photo: "Mümkünse bir fotoğraf, ekibin size doğru bir yanıt vermesine yardımcı olur. Buradan paylaşabilir misiniz?",
     next: "Ekibimiz sonraki adımlar için verdiğiniz numaradan sizinle iletişime geçecek.",
     wind_down: "Rica ederiz. Aklınıza başka bir şey gelirse buradayız.",
   },
   es: {
     name: "¿Me podrías decir tu nombre?",
+    understand: "¿Qué es lo que más esperas conseguir y cómo te está afectando la situación actual?",
     timing: "¿Más o menos cuándo te gustaría venir?",
     contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que el equipo pueda localizarte estés donde estés.",
+    contact_check: "Ese número no parece del todo correcto. ¿Podrías revisarlo, incluido el código de país?",
     photo: "Si puedes, una foto ayudaría al equipo a darte una respuesta precisa. ¿Podrías compartirla aquí?",
     next: "Nuestro equipo se pondrá en contacto contigo en el número que nos diste para seguir adelante.",
     wind_down: "Con gusto. Aquí estamos si se te ocurre cualquier otra cosa.",
   },
   zh: {
     name: "请问怎么称呼您？",
+    understand: "您最希望达到的是什么？目前的情况对您有什么影响？",
     timing: "您大概打算什么时候过来？",
     contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样团队无论您在哪里都能联系到您。",
+    contact_check: "这个号码看起来不太对。能否连同国家代码再确认一下？",
     photo: "如果方便的话，一张照片能帮助团队给您更准确的答复。可以在这里发一张吗？",
     next: "我们的团队会通过您留下的号码与您联系，继续下一步。",
     wind_down: "不客气。如果您还想到什么，我们随时都在。",
   },
   ja: {
     name: "お名前を伺ってもよろしいですか？",
+    understand: "一番かなえたいことは何ですか？今の状況はどのように影響していますか？",
     timing: "だいたいいつ頃お越しになる予定ですか？",
     contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしてもチームから連絡できるよう、国番号付きの国際形式でお願いします。",
+    contact_check: "その番号は正しくないかもしれません。国番号も含めて、もう一度ご確認いただけますか？",
     photo: "可能でしたら、写真があるとチームがより正確にお答えできます。こちらで共有していただけますか？",
     next: "次のステップについて、いただいた番号にチームからご連絡いたします。",
     wind_down: "どういたしまして。ほかに何かあれば、いつでもお知らせください。",
@@ -341,6 +497,7 @@ export function windDownReply(reply: string, latestVisitorMessage: string): stri
 /** Does this reply ask for the item (the contact with its international form)? */
 export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
   if (item === "next") return NEXT_STATED.test(reply);
+  if (item === "contact_check") return NUMBER_CHECK.test(reply);
   if (item === "wind_down") return !NEXT_STATED.test(reply) && !QUESTION.test(reply);
   if (!ASKS[item].test(reply)) return false;
   return item !== "contact" || INTERNATIONAL.test(reply);

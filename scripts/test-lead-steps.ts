@@ -15,6 +15,11 @@ import {
   isShortAnswer,
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
+  NUMBER_CHECK,
+  reflectionDue,
+  reflects,
+  sharedSituation,
+  visitorGoal,
   sameWords,
   windDownReply,
   WIND_DOWN_ALTERNATE,
@@ -24,6 +29,9 @@ import {
   type LeadKnown,
 } from "../lib/lead-steps";
 import { assessCoverage, buildConversationStateBlock } from "../lib/conversation-state";
+import { withPhotoSetting } from "../lib/coverage-relevance";
+import { hasValidPhone, numberLooksInvalid } from "../lib/phone-number";
+import { parseTenantSettings } from "../lib/tenant-settings";
 
 let bad = 0;
 const check = (name: string, pass: boolean, detail?: string) => {
@@ -44,12 +52,19 @@ const step = (history: T[], known: LeadKnown = none, extra: Partial<Parameters<t
   nextLeadStep({ history, required: all, known, hesitating: false, hesitationRepeated: false, impatient: false, priceStepDue: false, ...extra });
 
 // ── What the business needs ─────────────────────────────────────────
-check("name and contact are always needed", requiredLeadItems(undefined).join() === "name,contact");
-check("timing and the photo only where the business's own material calls for them", all.join() === "name,timing,contact,photo" && requiredLeadItems(new Set(["dates"])).join() === "name,timing,contact");
+check("name, understanding them, and contact are always needed", requiredLeadItems(undefined).join() === "name,understand,contact");
+check("timing and the photo only where the business calls for them", all.join() === "name,understand,timing,contact,photo" && requiredLeadItems(new Set(["dates"])).join() === "name,understand,timing,contact");
+
+// ── The owner's photo setting decides when set, both ways ───────────
+const judged = new Set(["dates"] as const);
+check("setting yes: the photo is asked although the material fell short", requiredLeadItems(withPhotoSetting(judged, true)).includes("photo"));
+check("setting no: never asked although the material called for it", !requiredLeadItems(withPhotoSetting(new Set(["dates", "photos"] as const), false)).includes("photo"));
+check("not set: the judgement from the material stands, either way", !requiredLeadItems(withPhotoSetting(judged, undefined)).includes("photo") && requiredLeadItems(withPhotoSetting(new Set(["photos"] as const), undefined)).includes("photo"));
+check("the setting survives a save as a boolean, and anything else is 'not set'", parseTenantSettings({ ask_for_photo: true }).ask_for_photo === true && parseTenantSettings({ ask_for_photo: false }).ask_for_photo === false && parseTenantSettings({ ask_for_photo: "yes" }).ask_for_photo === undefined && !("ask_for_photo" in parseTenantSettings({ ask_for_photo: undefined })));
 
 // ── Short answers and disengagement, in any script ──────────────────
 for (const m of ["ok", "okay", "hard", "all", "nothing", "طيب", "لا شيء", "ок", "好", "没有", "tamam", "nada", "okkkk"]) check(`"${m}" is a short answer`, isShortAnswer(m));
-for (const m of ["I lost them 5 years ago", "eating and smiling again", "+44 7700 900123", "how much?", "我五年前掉了所有的牙齿", "dental implants"]) check(`"${m}" is not`, !isShortAnswer(m));
+for (const m of ["I lost them 5 years ago", "eating and smiling again", "+44 7911 123456", "how much?", "我五年前掉了所有的牙齿", "dental implants"]) check(`"${m}" is not`, !isShortAnswer(m));
 check("a short answer to a question is disengaging", isDisengaging([A("What has that been like for you?"), V("hard")]));
 check("two short answers running are disengaging", isDisengaging([V("ok"), A("We understand."), V("ok")]));
 check("a real answer is not", !isDisengaging([A("What has that been like?"), V("eating and smiling again")]));
@@ -65,14 +80,17 @@ const real: T[] = [
 check("turn 1 asks nothing yet: it opens about the business", step(real.slice(0, 2)) === null);
 check("turn 2 of the real conversation: ask for the name", step(real)?.item === "name", JSON.stringify(step(real)));
 
-// After the name was asked and given: breathe one turn, then timing.
+// After the name: the turn that used to ask nothing asks about them.
 const afterName = [...real, A("At Prof Clinic we use Implant Swiss implants. May I take your name?"), V("David")];
-check("the name just given: breathe this turn", step(afterName, { ...none, name: true }) === null);
-const nextTurn = [...afterName, A("Thank you, David. Treatment usually involves two visits."), V("okay")];
-check("then timing, for a business whose material calls for it", step(nextTurn, { ...none, name: true })?.item === "timing");
+check("the name just given: the understand question, in the turn that asked nothing", step(afterName, { ...none, name: true })?.item === "understand", JSON.stringify(step(afterName, { ...none, name: true })));
+const nextTurn = [...afterName, A("Thank you, David. What are you hoping to achieve?"), V("okay")];
+check("asked once; 'okay' to it is drifting off, so timing comes", step(nextTurn, { ...none, name: true })?.item === "timing", JSON.stringify(step(nextTurn, { ...none, name: true })));
+const realAnswer = [...afterName, A("Thank you, David. What are you hoping to achieve?"), V("I want to eat and smile again")];
+check("a real answer to it: a turn to take it in, no new ask", step(realAnswer, { ...none, name: true }) === null);
+check("never asked twice", step([...realAnswer, A("That matters."), V("ok")], { ...none, name: true })?.item === "timing");
 
 // Disengagement moves to the next step, never to a close.
-const drifting = [...nextTurn, A("What has that been like for you?"), V("nothing")];
+const drifting = [...nextTurn, A("Implants usually take two visits. Would that suit you?"), V("nothing")];
 const d = step(drifting, { ...none, name: true });
 check("\"nothing\": the next step in the waves (timing), flagged as disengaging", d?.item === "timing" && d.disengaging === true, JSON.stringify(d));
 const driftingLater = [...nextTurn, A("Roughly when would you like to come?"), V("maybe in March"), A("March works well."), V("nothing")];
@@ -158,7 +176,37 @@ check("a reply that is only another question becomes the fixed sentence alone, o
 // ── What the conversation shows counts, not only the saved lead ─────
 const nameJustGiven = [GREETING, V("Dental treatment"), A("May we have your name?"), V("David"), A("Nice to meet you, David."), V("okay")];
 check("a name given right after the ask is not asked again, before the lead is saved", step(nameJustGiven)?.item !== "name", JSON.stringify(step(nameJustGiven)));
-const numberJustGiven = [...nameJustGiven, A("What's the best number, with the country code?"), V("+44 7700 900123"), A("Thanks."), V("ok")];
+const numberJustGiven = [...nameJustGiven, A("What's the best number, with the country code?"), V("+44 7911 123456"), A("Thanks."), V("ok")];
+
+// ── A number that cannot be real: asked once, never held on ─────────
+const soma = [GREETING, V("Dental treatment"), A("May we have your name?"), V("soma"), A("What's the best number to reach you on, with the country code?"), V("+1222222222222222222")];
+check("the 19-digit number of 2026-12-03: ask once to double-check it", step(soma, { ...none, name: true }, { required: ["name", "contact"] })?.item === "contact_check");
+const checked = [...soma, A(LEAD_STEP_SENTENCES.en.contact_check), V("it's right")];
+const afterCheck = step(checked, { ...none, name: true }, { required: ["name", "contact"] });
+check("not corrected: never asked again, the conversation goes on", afterCheck?.item !== "contact_check" && afterCheck?.item !== "contact", JSON.stringify(afterCheck));
+const fixed = [...soma, A(LEAD_STEP_SENTENCES.en.contact_check), V("sorry, +44 7911 123456"), A("Thank you."), V("ok")];
+check("corrected: the contact is done", step(fixed, { ...none, name: true }, { required: ["name", "contact"] })?.item === "next");
+check("no country code at all is also checked once", step([...soma.slice(0, -1), V("0532 111 2233")], { ...none, name: true }, { required: ["name", "contact"] })?.item === "contact_check");
+check("an invalid number saved on the lead is checked too", step([GREETING, V("hi"), A("Welcome."), V("ok")], { ...none, name: true, contact: true, contactText: "+1222222222222222222" }, { required: ["name", "contact"] })?.item === "contact_check");
+check("a valid number is not checked", step([...soma.slice(0, -1), V("+90 532 111 2233")], { ...none, name: true }, { required: ["name", "contact"] })?.item !== "contact_check");
+for (const n of ["+44 7911 123456", "+90 532 111 2233", "+7 900 123 4567", "+86 138 0013 8000", "+34 612 345 678", "+49 151 2345 6789", "+966 50 123 4567", "٠٠٩٠ ٥٣٢ ١١١ ٢٢٣٣"]) check(`${n} is valid`, hasValidPhone(n));
+for (const n of ["+1222222222222222222", "+44 7700 900123", "+90 532 111 223"]) check(`${n} is not`, !hasValidPhone(n));
+check("the lead card flags the impossible number", numberLooksInvalid("+1222222222222222222") && !numberLooksInvalid("+44 7911 123456"));
+check("and leaves a number without a country code to its own flag", !numberLooksInvalid("0532 111 2233") && !numberLooksInvalid("anna@example.com") && !numberLooksInvalid(null));
+
+// ── Told unprompted: reflected back, never asked ───────────────────
+const SHARE = "I lost most of my teeth years ago and I just want to eat and smile normally again";
+const shared = [GREETING, V("Dental treatment"), A("What would you like to change?"), V(SHARE)];
+check("a long message that answers no detail request is their situation", sharedSituation(shared) === SHARE);
+check("and is due to be reflected this turn", reflectionDue(shared) === SHARE && reflectionDue([...shared, A("Thank you."), V("ok")]) === null);
+check("an answer to a detail request is not a share", sharedSituation([GREETING, V("hi"), A("Roughly when would you like to come to Istanbul?"), V("sometime in the spring once my holidays are approved at work")]) === null);
+const sharedThenName = [...shared, A("We hear you. May we have your name?"), V("Anna")];
+check("so the understand question is skipped", step(sharedThenName, { ...none, name: true })?.item !== "understand");
+check("a reply that takes up their words reflects them", reflects("Wanting to eat and smile normally again after years matters.", SHARE) && !reflects("Thank you for your message.", SHARE));
+check("in Chinese, by a two-character run", reflects("想正常吃饭很重要。", "我想正常吃饭，不再遮着嘴笑，已经好几年了真的很难受"));
+check("their goal for the lead: what they shared", visitorGoal(sharedThenName) === SHARE);
+check("or their answer to the understand question", visitorGoal(realAnswer) === "I want to eat and smile again");
+check("but not a short shrug", visitorGoal(nextTurn) === null);
 const afterNumber = step(numberJustGiven, none, { required: ["name", "contact"] });
 check("a number in the conversation counts as the contact", afterNumber?.item === "next", JSON.stringify(afterNumber));
 check("'nothing really', once everything is in, is brief: the next step", step([...numberJustGiven.slice(0, -1), V("nothing really")], none, { required: ["name", "contact"] })?.item === "next");
@@ -194,6 +242,10 @@ const shapeBlock = buildConversationStateBlock(shapeHistory, [], null, undefined
 check("the shape rule never demands a statement while a step is due", !/end it on a statement/i.test(shapeBlock));
 const withWind = buildConversationStateBlock(history, [], null, undefined, undefined, undefined, [], { item: "wind_down", disengaging: true }) ?? "";
 check("the wind-down step says to ask nothing new", /ask nothing new/.test(withWind) && /do not say again/.test(withWind));
+const withReflection = buildConversationStateBlock(shared, [], null, undefined, undefined, undefined, [], null, SHARE) ?? "";
+check("the block asks to reflect their words back", withReflection.includes("reflecting it back specifically") && withReflection.includes(SHARE));
+const withCheck = buildConversationStateBlock(history, [], null, undefined, undefined, undefined, [], { item: "contact_check", disengaging: false }) ?? "";
+check("the check step says once, and not to hold the conversation", /Ask them once/.test(withCheck) && /Do not hold the conversation/.test(withCheck));
 check("without a step, the block is as before", !/NEXT STEP/.test(buildConversationStateBlock(history, [], null) ?? ""));
 
 // ── A coverage topic is asked at most twice ─────────────────────────
@@ -207,7 +259,11 @@ check("in Arabic too", !arStay.includes("duration"));
 // ── The route ───────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
-check("hands it to the state block", /businessFacts,\n\s+leadStep\n\s+\);/.test(route));
+check("hands it to the state block, with the reflection", /businessFacts,\n\s+leadStep,\n\s+reflection\n\s+\);/.test(route));
+check("the photo setting decides over the judgement", /withPhotoSetting\([\s\S]{0,200}tenant\.settings\.ask_for_photo/.test(route));
+check("the saved number reaches the validity check", /contactText: leadSoFar\?\.contact_info/.test(route));
+check("their goal lands on the lead, from the transcript", /const goal = visitorGoal\(turns\);\n\s+if \(goal\) qualificationUpdates\.visitor_goal = goal;/.test(route));
+check("whether the reply reflected them is recorded", /reflection: reflects\(reply, reflection\)/.test(route));
 check("hands the check the reply just sent", /previousReply: \[\.\.\.\(history \?\? \[\]\)\]\.reverse\(\)\.find\(\(row\) => row\.role === "assistant"\)\?\.content/.test(route));
 check("checks it after the reply, before the leak check", route.indexOf("ensureLeadStep(") > 0 && route.indexOf("ensureLeadStep(") < route.indexOf("containsInternalState(candidate"));
 check("records what decided the turn on its row, apart from the insert", /\.update\(\{ meta \}\)\.eq\("id", assistantRowId\)/.test(route) && route.indexOf(".insert(rowsToInsert)") < route.indexOf(".update({ meta })"));

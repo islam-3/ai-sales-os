@@ -15,7 +15,7 @@
 // enough to hear about another service, which details matter for a
 // particular case.
 
-import { leadStepLines, type LeadStep } from "./lead-steps";
+import { leadStepLines, reflectionLines, type LeadStep } from "./lead-steps";
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
@@ -998,7 +998,9 @@ export function buildConversationStateBlock(
    * (lib/lead-steps.ts). While one is due, nothing in this block may tell
    * the model to stop asking: the step is the question.
    */
-  leadStep: LeadStep = null
+  leadStep: LeadStep = null,
+  /** What they just told us about their situation, to reflect back. */
+  reflection: string | null = null
 ): string | null {
   const offers = extractPriorOffers(history);
   const impatience = signals
@@ -1081,7 +1083,8 @@ export function buildConversationStateBlock(
     !overloaded &&
     priceStep.kind === "none" &&
     (businessFacts.length === 0 || hesitation.hesitating) &&
-    leadStep === null
+    leadStep === null &&
+    reflection === null
   ) {
     return null;
   }
@@ -1186,6 +1189,7 @@ export function buildConversationStateBlock(
   }
 
   // The next lead detail, decided in code (lib/lead-steps.ts).
+  if (reflection) lines.push(...reflectionLines(reflection));
   if (leadStep) lines.push(...leadStepLines(leadStep));
 
   // Hesitation. Three outcomes, and which one applies is a fact rather

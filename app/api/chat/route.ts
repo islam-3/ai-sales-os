@@ -9,7 +9,7 @@ import { recordConversationStart } from "@/lib/conversation-metering";
 import { keepAlive } from "@/lib/keep-alive";
 import { formatEntryForPrompt } from "@/lib/knowledge-base";
 import { buildConversationStateBlock, detectHesitation, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
-import { ensureLeadStep, nextLeadStep, requiredLeadItems } from "@/lib/lead-steps";
+import { ensureLeadStep, nextLeadStep, reflectionDue, reflects, requiredLeadItems, visitorGoal } from "@/lib/lead-steps";
 import { factsQueryText, selectBusinessFacts } from "@/lib/business-facts";
 import { generateEmbedding } from "@/lib/embeddings";
 import { decidePriceStep, ensurePriceStep } from "@/lib/price-next-step";
@@ -24,7 +24,7 @@ import { detectScript, resolveVisitorLanguage } from "@/lib/visitor-language";
 import { resolveLanguageCode } from "@/lib/languages";
 import { NO_SIGNALS, readVisitorSignals, signalsAvailable } from "@/lib/visitor-signals";
 import { parseEmbedding } from "@/lib/vectors";
-import { coverageProbes, relevantDimensions, type ProbeVectors } from "@/lib/coverage-relevance";
+import { coverageProbes, relevantDimensions, withPhotoSetting, type ProbeVectors } from "@/lib/coverage-relevance";
 import { readAnsweredDimensions } from "@/lib/coverage-answered";
 import {
   INTERNAL_STATE_CLOSE,
@@ -476,6 +476,12 @@ async function extractAndSaveLead(
         qualificationUpdates[field] = value;
       }
     }
+    // What they hope to achieve, in their own words, for the rep. Taken
+    // from the transcript in code (lib/lead-steps.ts visitorGoal), not
+    // from the model: their answer to the understand question, or what
+    // they shared unprompted.
+    const goal = visitorGoal(turns);
+    if (goal) qualificationUpdates.visitor_goal = goal;
 
     // A valid integer 0-100, clamped and rounded — anything else (wrong
     // type, out of range, missing) is treated as "no score this pass"
@@ -798,9 +804,14 @@ async function handleChat(body: Record<string, unknown>) {
   // an Arabic conversation where the assistant had explained "two
   // visits, four months apart" closed without asking when the visitor
   // could travel.
-  const relevantFor = relevantDimensions(
-    knowledgeEntries.map((e) => e.embedding),
-    await getProbeVectors()
+  // The owner's explicit photo setting decides when set; otherwise the
+  // judgement from the material stands (Business page, 2026-12-04).
+  const relevantFor = withPhotoSetting(
+    relevantDimensions(
+      knowledgeEntries.map((e) => e.embedding),
+      await getProbeVectors()
+    ),
+    tenant.settings.ask_for_photo
   );
 
   // What the visitor has already told us, read by a model rather than by
@@ -848,6 +859,7 @@ async function handleChat(body: Record<string, unknown>) {
     known: {
       name: Boolean(leadSoFar?.name),
       contact: Boolean(leadSoFar?.contact_info) || hasContactDetails(turnsWithLatest),
+      contactText: leadSoFar?.contact_info ?? null,
       photoSent: hasPhoto || (Array.isArray(attachmentsSoFar) && attachmentsSoFar.length > 0),
     },
     hesitating,
@@ -868,6 +880,8 @@ async function handleChat(body: Record<string, unknown>) {
         )
       : [];
 
+  // They have just told us about their situation: reflect it back.
+  const reflection = reflectionDue(turnsWithLatest);
   const stateBlock = buildConversationStateBlock(
     turnsWithLatest,
     entriesForState,
@@ -876,7 +890,8 @@ async function handleChat(body: Record<string, unknown>) {
     answeredFor,
     priceStep,
     businessFacts,
-    leadStep
+    leadStep,
+    reflection
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -1085,6 +1100,7 @@ async function handleChat(body: Record<string, unknown>) {
       leadStepOutcome: led?.outcome ?? "not_needed",
       priceStep: priceStep.kind,
       priceStepOutcome: priced?.outcome ?? "not_needed",
+      ...(reflection ? { reflection: reflects(reply, reflection) ? "reflected" : "not_reflected" } : {}),
       businessFacts: businessFacts.length,
       replyModel: experimentModel,
       replyAttempts: replyAttempts.length,
