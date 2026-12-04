@@ -137,6 +137,10 @@ function repliesAfterNeed(history: { role: string; content: string }[]): string[
  * their answer to the understand question, or what they shared unprompted.
  */
 export function visitorGoal(history: { role: string; content: string }[]): string | null {
+  // What they told unprompted is the fuller account: asked anyway, one
+  // answered "same as I said" (2026-12-04).
+  const shared = sharedSituation(history);
+  if (shared) return shared;
   let seen = 0;
   for (let i = 0; i < history.length; i++) {
     const t = history[i];
@@ -145,7 +149,7 @@ export function visitorGoal(history: { role: string; content: string }[]): strin
     const answer = history.slice(i + 1).find((x) => x.role === "user")?.content.trim();
     if (answer && !isShortAnswer(answer) && !QUESTION.test(answer)) return answer;
   }
-  return sharedSituation(history);
+  return null;
 }
 
 /** The latest message, when it is the visitor telling us about their situation: reflect it back. */
@@ -223,6 +227,15 @@ export type LeadStep = { item: LeadStepItem; disengaging: boolean } | null;
 export const NEXT_STATED = /team (will|'ll|is going to) (be in touch|contact|call|reach|get back|follow up)|(will|'ll) (be in touch|get back to you|contact you|call you|reach out to you)|in touch (with you )?(soon|shortly)|سيتواصل|سنتواصل|سيتصل|سيواصل .{0,60}معك|التواصل معك|свяж(ется|емся)|позвон(ит|им)|выйдет на связь|команда.{0,60}(обсудит|сможет обсудить|напишет)|(与您|和您|跟您)联系|联系您|(会|将)(与您|和您)?(联系|沟通)|(sizinle|size) (iletişime geçecek|ulaşacak|dönüş yapacak)|iletişime geçeceğiz|arayacak|(se pondrá|nos pondremos) en contacto|equipo.{0,60}(revisará|te orientará|te contactará)|te (contactará|llamará|escribirá)|(le|te) contactaremos|ご連絡(いたします|します|差し上げます)|連絡(いたします|します)/i;
 
 /**
+ * The reply tells them what happens next. Not a reply asking for their
+ * number: "哪个号码最方便我们的团队联系您？" matched "联系您" and counted as
+ * the next step stated, so in Chinese it never was (2026-12-04).
+ */
+export function statesNextStep(reply: string): boolean {
+  return NEXT_STATED.test(reply) && !(QUESTION.test(reply) && ASKS.contact.test(reply));
+}
+
+/**
  * The next item to ask for this turn, or null.
  *
  * `history` includes the visitor's latest message. `known` is what is
@@ -298,7 +311,7 @@ export function nextLeadStep(input: {
   const latest = history.filter((t) => t.role === "user").pop()?.content ?? "";
   const allIn = required.every((item) => done(item));
   // The next step was stated, with everything in: let it end naturally.
-  if (allIn && contactGiven && replies.some((r) => NEXT_STATED.test(r.content))) {
+  if (allIn && contactGiven && replies.some((r) => statesNextStep(r.content))) {
     return { item: "wind_down", disengaging };
   }
 
@@ -338,7 +351,7 @@ export function nextLeadStep(input: {
 export function reflectionLines(shared: string): string[] {
   return [
     "",
-    `They have just told you about their own situation: «${shared.slice(0, 300)}». Begin your reply by reflecting it back specifically, in their own terms: what it means for them. One sentence, before anything else.`,
+    `They have just told you about their own situation: «${shared.slice(0, 300)}». Begin your reply by reflecting it back specifically, in their own terms: what it means for them. One sentence, before anything else. They have told you; do not ask how it affects them or what they hope for.`,
   ];
 }
 
@@ -478,6 +491,22 @@ export function sameWords(a: string, b: string): boolean {
   return norm(a) !== "" && norm(a) === norm(b);
 }
 
+const LATIN_MARKERS: Record<"en" | "es" | "tr", RegExp> = {
+  en: /\b(the|and|you|your|we|our|to|of|for|is|are|with|what|how|would)\b/gi,
+  es: /[¿¡ñ]|\b(el|la|los|las|que|de|y|en|para|con|tu|te|nos|es|una?|qué|cómo)\b/gi,
+  tr: /[şğıİ]|\b(ve|bir|bu|için|ile|sizin|size|mı|mi|mu|nasıl|ne)\b/gi,
+};
+/**
+ * English, Spanish or Turkish, by their common words and letters; null
+ * unless one clearly leads (at least two hits, and twice the next).
+ */
+export function latinLanguageOf(text: string): "en" | "es" | "tr" | null {
+  const scores = (Object.keys(LATIN_MARKERS) as ("en" | "es" | "tr")[])
+    .map((lang) => ({ lang, n: (text.match(LATIN_MARKERS[lang]) ?? []).length }))
+    .sort((a, b) => b.n - a.n);
+  return scores[0].n >= 2 && scores[0].n >= 2 * scores[1].n ? scores[0].lang : null;
+}
+
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";
 
 /**
@@ -496,7 +525,7 @@ export function windDownReply(reply: string, latestVisitorMessage: string): stri
 
 /** Does this reply ask for the item (the contact with its international form)? */
 export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
-  if (item === "next") return NEXT_STATED.test(reply);
+  if (item === "next") return statesNextStep(reply);
   if (item === "contact_check") return NUMBER_CHECK.test(reply);
   if (item === "wind_down") return !NEXT_STATED.test(reply) && !QUESTION.test(reply);
   if (!ASKS[item].test(reply)) return false;
@@ -529,7 +558,13 @@ export function ensureLeadStep(
   // A passive visitor may have written nothing long enough to read a
   // script from ("ok", "طيب"), so the messages are also read together.
   const together = [context.visitorMessages.join(" ")];
+  // Latin script cannot tell English from Spanish from Turkish, and the
+  // tenant's setting broke the tie: a Spanish visitor on an English-
+  // language tenant got the English sentence (2026-12-04). The reply
+  // itself is in their language, so it decides when it can.
+  const latin = detectScript(context.visitorMessages) === "latin" || detectScript(together) === "latin";
   const language =
+    (latin ? latinLanguageOf(`${reply} ${context.visitorMessages.join(" ")}`) : null) ??
     fallbackLanguage(context.visitorMessages, context.chatLanguage) ??
     fallbackLanguage(together, context.chatLanguage) ??
     // A Latin-script visitor whose language the setting cannot decide: English.

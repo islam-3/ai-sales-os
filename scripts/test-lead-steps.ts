@@ -16,6 +16,8 @@ import {
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
   NUMBER_CHECK,
+  latinLanguageOf,
+  statesNextStep,
   reflectionDue,
   reflects,
   sharedSituation,
@@ -210,6 +212,19 @@ check("but not a short shrug", visitorGoal(nextTurn) === null);
 const afterNumber = step(numberJustGiven, none, { required: ["name", "contact"] });
 check("a number in the conversation counts as the contact", afterNumber?.item === "next", JSON.stringify(afterNumber));
 check("'nothing really', once everything is in, is brief: the next step", step([...numberJustGiven.slice(0, -1), V("nothing really")], none, { required: ["name", "contact"] })?.item === "next");
+
+// ── Found in the 9-case run of 2026-12-04 ───────────────────────────
+check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
+check("the Chinese next-step sentence is", statesNextStep(LEAD_STEP_SENTENCES.zh.next));
+for (const [lang, set] of Object.entries(LEAD_STEP_SENTENCES)) check(`no ${lang} contact request counts as the next step`, !statesNextStep(set.contact));
+const spanish = ensureLeadStep("Mucho gusto, Carlos; nos alegra que nos hayas contado que estás interesado en implantes dentales.", { item: "understand", disengaging: false }, { visitorMessages: ["Tratamiento dental", "implantes dentales", "Carlos"], chatLanguage: "en" });
+check("a Spanish visitor on an English-language tenant gets the Spanish sentence", spanish.reply.endsWith(LEAD_STEP_SENTENCES.es.understand), spanish.reply);
+const turkish = ensureLeadStep("Memnun oldum Mehmet, implant tedavisi için size yardımcı olabiliriz.", { item: "understand", disengaging: false }, { visitorMessages: ["Diş tedavisi", "implant", "Mehmet"], chatLanguage: "en" });
+check("and a Turkish one the Turkish sentence", turkish.reply.endsWith(LEAD_STEP_SENTENCES.tr.understand), turkish.reply);
+check("an English reply stays English", latinLanguageOf("Nice to meet you, David. We use Implant Swiss implants for your treatment.") === "en");
+check("too little to tell: no guess", latinLanguageOf("Carlos") === null);
+const askedAnyway = [...shared, A("We hear you. What has that been like for you?"), V("same as I said")];
+check("their goal: what they shared, even if asked anyway", visitorGoal(askedAnyway) === SHARE);
 
 // ── The check after the reply ───────────────────────────────────────
 const asked = ensureLeadStep("Lovely to hear. May I take your name?", { item: "name", disengaging: false }, { visitorMessages: ["dental implants"] });

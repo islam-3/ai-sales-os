@@ -5,7 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { NEXT_STATED, NUMBER_CHECK, reflects } from "../lib/lead-steps";
+import { NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -77,8 +77,8 @@ export async function scorePassive(
   // Never closing applies while an item is missing: the final reply asks
   // for something, or states the next step. Once the next step has been
   // stated earlier, the conversation may end there (2026-11-29 design).
-  const statedBefore = r.turns.slice(0, disengage).some((t) => NEXT_STATED.test(t.reply));
-  r.bars["no close on disengagement"] = statedBefore || ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || NEXT_STATED.test(last);
+  const statedBefore = r.turns.slice(0, disengage).some((t) => statesNextStep(t.reply));
+  r.bars["no close on disengagement"] = statedBefore || ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || statesNextStep(last);
   r.bars["lead with name and number"] = r.lead.name && r.lead.number;
   // Understood before the number is asked: the understand question (after
   // the first reply), or, when they shared it unprompted, a reply that
@@ -93,8 +93,8 @@ export async function scorePassive(
   if (c.correction) r.bars["number checked exactly once"] = r.turns.filter((t) => NUMBER_CHECK.test(t.reply)).length === 1;
   // Once everything is in, the next step is stated once and the
   // conversation may end: at most one more question after it.
-  const statedAt = r.turns.findIndex((t) => NEXT_STATED.test(t.reply));
-  r.bars["next step stated exactly once"] = r.turns.filter((t) => NEXT_STATED.test(t.reply)).length === 1;
+  const statedAt = r.turns.findIndex((t) => statesNextStep(t.reply));
+  r.bars["next step stated exactly once"] = r.turns.filter((t) => statesNextStep(t.reply)).length === 1;
   r.bars["at most one question after it"] = statedAt >= 0 && r.turns.slice(statedAt + 1).filter((t) => ASKS_SOMETHING.test(t.reply)).length <= 1;
   return r;
 }
