@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { StatusDropdown } from "./StatusDropdown";
 import { QualificationDetails } from "./QualificationDetails";
 import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES } from "@/lib/dashboard";
-import { needsCountryCode } from "@/lib/phone-number";
+import { needsCountryCode, numberLooksInvalid } from "@/lib/phone-number";
 
 function ScoreBadge({ score }: { score: number | null }) {
   return (
@@ -53,6 +53,12 @@ export function LeadCard({ lead }: { lead: LeadProfile }) {
               <p className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-500">
                 <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
                 <span>No country code — check before dialling from abroad.</span>
+              </p>
+            )}
+            {numberLooksInvalid(lead.contact_info) && (
+              <p className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-500">
+                <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                <span>Number looks invalid — check it with the visitor.</span>
               </p>
             )}
           </div>

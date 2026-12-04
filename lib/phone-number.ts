@@ -17,6 +17,8 @@
 // would need a backfill for every lead taken before today, and would be
 // a second copy of a fact the first copy already holds.
 
+import { isValidPhoneNumber } from "libphonenumber-js/max";
+
 /** Arabic-Indic, Extended Arabic-Indic and full-width digits, to ASCII. */
 const DIGIT_OFFSETS: [number, number][] = [
   [0x0660, 0x0669], // ٠-٩  Arabic-Indic
@@ -97,4 +99,37 @@ export function needsCountryCode(contactInfo: string | null | undefined): boolea
   if (digits.startsWith("00")) return false;
 
   return true;
+}
+
+/**
+ * Every phone-like number in the text, as dialable candidates: "+" kept,
+ * a leading "00" read as "+", separators dropped. Seven digits or more.
+ */
+export function phoneCandidates(text: string): string[] {
+  const found = normaliseDigits(text).match(/(?:\+\s*)?\d[\d\s().-]{5,}\d/g) ?? [];
+  return found
+    .map((m) => m.replace(/[\s().-]/g, ""))
+    .map((c) => (c.startsWith("00") ? `+${c.slice(2)}` : c))
+    .filter((c) => c.replace(/\D/g, "").length >= 7);
+}
+
+/** A number in the text that is valid for its country (libphonenumber-js). */
+export function hasValidPhone(text: string): boolean {
+  return phoneCandidates(text).some((c) => c.startsWith("+") && isValidPhoneNumber(c));
+}
+
+/**
+ * Whether this contact detail holds an international number that cannot
+ * be real: "+1222222222222222222" (19 digits), taken on prof-clinic on
+ * 2026-12-03 without a word. Derived where it is displayed, like
+ * needsCountryCode above and for the same reasons: a rep correcting the
+ * number clears it, and leads taken before today are flagged too.
+ *
+ * False for no number, and for a number without a country code: that is
+ * needsCountryCode's flag, and a number cannot be judged without one.
+ */
+export function numberLooksInvalid(contactInfo: string | null | undefined): boolean {
+  if (!contactInfo) return false;
+  const international = phoneCandidates(contactInfo).filter((c) => c.startsWith("+"));
+  return international.length > 0 && !international.some((c) => isValidPhoneNumber(c));
 }
