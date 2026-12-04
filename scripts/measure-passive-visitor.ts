@@ -57,7 +57,7 @@ async function main() {
   for (let run = 1; run <= RUNS; run++) {
     for (const c of cases) {
       const played = await playPassive(c);
-      await scorePassive(c, played, async (sid) => (await s.from("lead_profile").select("name, contact_info").eq("session_id", sid).maybeSingle()).data, { photoRequired: PHOTO_REQUIRED });
+      await scorePassive(c, played, async (sid) => (await s.from("lead_profile").select("name, contact_info, qualification_data").eq("session_id", sid).maybeSingle()).data, { photoRequired: PHOTO_REQUIRED });
       const r: Result = { ...played, run, cost: await costOf(played.sessionId) };
       results.push(r);
       const failed = Object.entries(r.bars).filter(([, v]) => v === false).map(([k]) => k);

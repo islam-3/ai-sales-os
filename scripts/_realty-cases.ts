@@ -20,10 +20,10 @@ export const REALTY_CASES: Case[] = [
       "how does buying work for a foreigner, step by step?",
       "honestly we need to think about it and talk it over as a family first",
       "Emma",
-      "+44 7700 900456",
+      "+44 7911 123457",
     ],
     name: "Emma",
-    digits: "447700900456",
+    digits: "447911123457",
   },
   {
     label: "Arabic (right-to-left, ؟)",

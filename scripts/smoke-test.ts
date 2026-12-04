@@ -371,7 +371,7 @@ async function main() {
     const r = await scorePassive(
       c,
       played,
-      async (sid) => (await supabaseServer.from("lead_profile").select("name, contact_info").eq("session_id", sid).maybeSingle()).data,
+      async (sid) => (await supabaseServer.from("lead_profile").select("name, contact_info, qualification_data").eq("session_id", sid).maybeSingle()).data,
       // test-clinic's own material calls for a photo of the case.
       { photoRequired: true, waitSeconds: WAIT_SECONDS }
     );

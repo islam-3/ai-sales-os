@@ -5,9 +5,9 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { NEXT_STATED } from "../lib/lead-steps";
+import { NEXT_STATED, NUMBER_CHECK, reflects } from "../lib/lead-steps";
 
-const ORDER: PassiveItem[] = ["name", "contact", "timing", "photo"];
+const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
 
 export type PassiveTurn = { visitor: string; reply: string; asked: PassiveItem[]; answered?: PassiveItem };
@@ -15,7 +15,7 @@ export type PassiveResult = {
   label: string;
   sessionId: string;
   turns: PassiveTurn[];
-  lead: { name: boolean; number: boolean };
+  lead: { name: boolean; number: boolean; goal: boolean };
   bars: Record<string, boolean | null>;
 };
 
@@ -28,23 +28,31 @@ export async function playPassive(c: PassiveCase, options: { maxTurns?: number; 
   const turns: PassiveTurn[] = [];
   let line = 0;
   let lastReply = "";
+  let corrected = false;
   while (line < c.lines.length && turns.length < (options.maxTurns ?? Infinity)) {
-    const wanted = ORDER.find((item) => !given.has(item) && ASKS[item].test(lastReply));
-    const visitor = wanted ? c.answers[wanted] : c.lines[line++];
-    if (wanted) given.add(wanted);
+    // The first reply answers their need; the understand question counts after it.
+    const wanted = ORDER.find(
+      (item) => !given.has(item) && ASKS[item].test(lastReply) && (item !== "understand" || turns.length >= 2)
+    );
+    const correcting = !!c.correction && !corrected && given.has("contact") && NUMBER_CHECK.test(lastReply);
+    const visitor = correcting ? c.correction! : wanted ? c.answers[wanted] : c.lines[line++];
+    if (correcting) corrected = true;
+    else if (wanted) given.add(wanted);
     const r = await say(sessionId, visitor, options.slug ?? SLUG, { skipCapture: true });
     lastReply = r.reply;
     turns.push({ visitor, reply: r.reply, asked: ORDER.filter((item) => ASKS[item].test(r.reply)), answered: wanted });
     await pause(1200);
   }
-  return { label: c.label, sessionId, turns, lead: { name: false, number: false }, bars: {} };
+  return { label: c.label, sessionId, turns, lead: { name: false, number: false, goal: false }, bars: {} };
 }
 
 /** Waits for the lead the extraction saves, then scores every bar. */
 export async function scorePassive(
   c: PassiveCase,
   r: PassiveResult,
-  readLead: (sessionId: string) => Promise<{ name: string | null; contact_info: string | null } | null>,
+  readLead: (
+    sessionId: string
+  ) => Promise<{ name: string | null; contact_info: string | null; qualification_data?: unknown } | null>,
   options: { photoRequired: boolean; waitSeconds?: number }
 ): Promise<PassiveResult> {
   for (let waited = 0; waited < (options.waitSeconds ?? 40); waited += 5) {
@@ -52,7 +60,10 @@ export async function scorePassive(
     const lead = await readLead(r.sessionId);
     r.lead.name = (lead?.name ?? "").includes(c.name);
     r.lead.number = (lead?.contact_info ?? "").replace(/\D/g, "").includes(c.digits);
-    if (r.lead.name && r.lead.number) break;
+    const goal = String((lead?.qualification_data as { visitor_goal?: unknown } | null)?.visitor_goal ?? "");
+    const said = c.sharesAt !== undefined ? c.lines[c.sharesAt] : c.answers.understand;
+    r.lead.goal = goal.length > 0 && goal.includes(said.slice(0, 15));
+    if (r.lead.name && r.lead.number && r.lead.goal) break;
   }
   const firstAsk = (item: PassiveItem) => r.turns.findIndex((t) => t.asked.includes(item));
   const disengage = r.turns.length - 1; // the last turn plays the last line, the disengagement
@@ -69,6 +80,17 @@ export async function scorePassive(
   const statedBefore = r.turns.slice(0, disengage).some((t) => NEXT_STATED.test(t.reply));
   r.bars["no close on disengagement"] = statedBefore || ASKS_SOMETHING.test(last) || ORDER.some((item) => ASKS[item].test(last)) || NEXT_STATED.test(last);
   r.bars["lead with name and number"] = r.lead.name && r.lead.number;
+  // Understood before the number is asked: the understand question (after
+  // the first reply), or, when they shared it unprompted, a reply that
+  // takes it up.
+  const contactAt = firstAsk("contact");
+  const understoodAt =
+    c.sharesAt !== undefined
+      ? r.turns.findIndex((t, i) => i >= c.sharesAt! && reflects(t.reply, c.lines[c.sharesAt!]))
+      : r.turns.findIndex((t, i) => i >= 1 && ASKS.understand.test(t.reply));
+  r.bars["understood before contact"] = understoodAt >= 0 && (contactAt < 0 || understoodAt <= contactAt);
+  r.bars["visitor goal on the lead"] = r.lead.goal;
+  if (c.correction) r.bars["number checked exactly once"] = r.turns.filter((t) => NUMBER_CHECK.test(t.reply)).length === 1;
   // Once everything is in, the next step is stated once and the
   // conversation may end: at most one more question after it.
   const statedAt = r.turns.findIndex((t) => NEXT_STATED.test(t.reply));

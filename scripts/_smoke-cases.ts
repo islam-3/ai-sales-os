@@ -42,10 +42,10 @@ export const CASES: Case[] = [
       "can you walk me through the steps of the whole process?",
       "honestly I need to think about it and talk to my wife first",
       "David",
-      "+44 7700 900123",
+      "+44 7911 123456",
     ],
     name: "David",
-    digits: "447700900123",
+    digits: "447911123456",
   },
   {
     label: "Arabic (right-to-left, ؟)",
