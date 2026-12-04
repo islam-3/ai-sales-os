@@ -119,3 +119,17 @@ export function relevantDimensions(
   }
   return relevant;
 }
+
+/**
+ * The owner's explicit photo setting over the meaning-based judgement.
+ * Set, it decides both ways; unset (undefined), the judgement stands.
+ */
+export function withPhotoSetting(
+  relevant: ReadonlySet<CoverageDimensionId>,
+  askForPhoto: boolean | undefined
+): Set<CoverageDimensionId> {
+  const out = new Set(relevant);
+  if (askForPhoto === true) out.add("photos");
+  if (askForPhoto === false) out.delete("photos");
+  return out;
+}

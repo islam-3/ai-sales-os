@@ -77,6 +77,15 @@ export type TenantSettings = {
    */
   chat_theme?: "light" | "dark";
   /**
+   * Ask visitors for a photo before the team follows up. Set by the owner
+   * on the Business page. Absent means "not set": whether to ask is then
+   * judged from the business's own material (lib/coverage-relevance.ts).
+   * Added 2026-12-04: prof-clinic's material fell just short of that
+   * judgement, so a clinic whose success depends on seeing the case never
+   * asked to see it.
+   */
+  ask_for_photo?: boolean;
+  /**
    * Marks a tenant as existing only for automated runs. Set by
    * scripts/create-test-tenant.ts and by nothing else — a real business
    * must never carry it. See lib/test-tenant.ts for what it gates.
@@ -337,6 +346,11 @@ export function parseTenantSettings(raw: unknown): TenantSettings {
   // row can't put the public page into an undefined theme.
   if (root.chat_theme === "dark" || root.chat_theme === "light") {
     parsed.chat_theme = root.chat_theme;
+  }
+
+  // Strictly a boolean; anything else is "not set".
+  if (root.ask_for_photo === true || root.ask_for_photo === false) {
+    parsed.ask_for_photo = root.ask_for_photo;
   }
 
   // Strictly true, and carried through every save. Automated runs refuse

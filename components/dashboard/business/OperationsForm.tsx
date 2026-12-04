@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SectionCard, SectionCardFooter } from "@/components/dashboard/SectionCard";
 import type { TenantSettings } from "@/lib/tenant-settings";
 import { suggestedLeadLanguage } from "@/lib/lead-language";
@@ -25,6 +26,9 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
   const [languages, setLanguages] = useState<string[]>(initialLanguages);
   const [serviceArea, setServiceArea] = useState(initial.service_area ?? "");
   const [currency, setCurrency] = useState(initial.currency ?? "");
+  // "auto" is "not set": the assistant judges from the business's own information.
+  const photoChoice = (v: boolean | undefined) => (v === true ? "yes" : v === false ? "no" : "auto");
+  const [askForPhoto, setAskForPhoto] = useState(photoChoice(initial.ask_for_photo));
   // Pre-filled from the first spoken language the FIRST time this is seen,
   // as a suggestion the owner can change. Not bound to that field: it
   // answers a different question, and reordering "languages spoken" must
@@ -47,6 +51,7 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
     languages.join(",") !== initialLanguages.join(",") ||
     serviceArea !== (initial.service_area ?? "") ||
     currency !== (initial.currency ?? "") ||
+    askForPhoto !== photoChoice(initial.ask_for_photo) ||
     leadLanguage !== (initial.lead_language ?? resolveLanguageCode(suggestedLeadLanguage(initial)) ?? "en") ||
     chatLanguage !== (initial.chat_language ?? resolveLanguageCode(suggestedLeadLanguage(initial)) ?? "en");
 
@@ -71,6 +76,8 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
         languages,
         service_area: serviceArea,
         currency: currency,
+        // undefined is dropped by the parser: back to "not set".
+        ask_for_photo: askForPhoto === "yes" ? true : askForPhoto === "no" ? false : undefined,
         lead_language: leadLanguage,
         chat_language: chatLanguage,
       });
@@ -194,6 +201,26 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
           />
           <p className="text-xs text-muted-foreground">
             What prices are quoted in, if you discuss pricing.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="ask-for-photo" className="text-xs text-muted-foreground">
+            Ask visitors for a photo before the team follows up
+          </Label>
+          <Select value={askForPhoto} onValueChange={set(setAskForPhoto)}>
+            <SelectTrigger id="ask-for-photo" className="sm:max-w-[20rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="yes">Yes</SelectItem>
+              <SelectItem value="no">No</SelectItem>
+              <SelectItem value="auto">Not set (decide from my business information)</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            When yes, the assistant asks once for a photo, so your team can see what the visitor
+            needs before following up.
           </p>
         </div>
       </SectionCard>
