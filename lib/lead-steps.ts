@@ -177,6 +177,25 @@ export function reflects(reply: string, shared: string): boolean {
   return (shared.toLowerCase().match(CONTENT_WORD) ?? []).some((w) => r.includes(w));
 }
 
+/**
+ * A bare acknowledgement or refusal: "ok", "yes", "no", "thanks", in the
+ * seven languages. Not every short answer is one: "next month" answered
+ * "when would you like to come?", and was asked again (2026-12-14).
+ */
+const ACKNOWLEDGEMENTS = new Set([
+  "ok", "okay", "yes", "yeah", "yep", "sure", "fine", "hmm", "thanks", "thank you", "no", "nope", "nothing", "all", "great", "good",
+  "تمام", "طيب", "نعم", "لا", "اوك", "شكرا", "شكراً", "حسنا", "حسناً", "لا شيء", "كلها",
+  "ок", "да", "нет", "хорошо", "ладно", "спасибо", "ничего", "все", "всё",
+  "好", "好的", "嗯", "是", "是的", "没有", "谢谢", "好吧", "全部",
+  "tamam", "evet", "hayır", "peki", "teşekkürler", "hiçbir şey", "hepsi",
+  "vale", "sí", "si", "gracias", "nada", "bueno", "todos",
+  "はい", "いいえ", "うん", "ありがとう",
+]);
+export function isAcknowledgement(message: string): boolean {
+  const m = message.trim().toLowerCase().replace(/[.!,'’؟?？。！、~]+/g, "").replace(/(.)\1{2,}/g, "$1$1");
+  return ACKNOWLEDGEMENTS.has(m) || /^o+k+a*y*$/.test(m);
+}
+
 type Turn = { role: string; content: string };
 
 /**
@@ -224,7 +243,7 @@ export type LeadStepItem = LeadItem | "contact_check" | "next" | "wind_down";
 export type LeadStep = { item: LeadStepItem; disengaging: boolean } | null;
 
 /** The reply says what happens next: the team will be in touch. Seven languages. */
-export const NEXT_STATED = /team (will|'ll|is going to) (be in touch|contact|call|reach|get back|follow up)|(will|'ll) (be in touch|get back to you|contact you|call you|reach out to you)|in touch (with you )?(soon|shortly)|سيتواصل|سنتواصل|سيتصل|سيواصل .{0,60}معك|التواصل معك|свяж(ется|емся)|позвон(ит|им)|выйдет на связь|команда.{0,60}(обсудит|сможет обсудить|напишет)|(与您|和您|跟您)联系|联系您|(会|将)(与您|和您)?(联系|沟通)|(sizinle|size) (iletişime geçecek|ulaşacak|dönüş yapacak)|iletişime geçeceğiz|arayacak|(se pondrá|nos pondremos) en contacto|equipo.{0,60}(revisará|te orientará|te contactará)|te (contactará|llamará|escribirá)|(le|te) contactaremos|ご連絡(いたします|します|差し上げます)|連絡(いたします|します)/i;
+export const NEXT_STATED = /team (will|'ll|is going to)\b[^.!?\n]{0,40}\b(be in touch|contact|call|reach|get back|follow up)|(will|'ll)\b[^.!?\n]{0,40}\b(be in touch|get back to you|contact you|call you|reach out to you)|in touch (with you )?(soon|shortly)|سيتواصل|سنتواصل|سيتصل|سيواصل .{0,60}معك|التواصل معك|свяж(ется|емся)|позвон(ит|им)|выйдет на связь|команда.{0,60}(обсудит|сможет обсудить|напишет)|(与您|和您|跟您)联系|联系您|(会|将)(与您|和您)?(联系|沟通)|(sizinle|size) (iletişime geçecek|ulaşacak|dönüş yapacak)|iletişime geçeceğiz|arayacak|(se pondrá|nos pondremos) en contacto|equipo.{0,60}(revisará|te orientará|te contactará)|te (contactará|llamará|escribirá)|(le|te) contactaremos|ご連絡(いたします|します|差し上げます)|連絡(いたします|します)/i;
 
 /**
  * The reply tells them what happens next. Not a reply asking for their
@@ -304,7 +323,7 @@ export function nextLeadStep(input: {
       case "understand": return understandAsked || sharedSituation(history) !== null;
       case "contact": return contactGiven && (!numberInvalid || checkAsked);
       case "photo": return known.photoSent || askedCount("photo") >= 1; // asked once is enough
-      case "timing": return answersTo("timing").some((m) => !isShortAnswer(m));
+      case "timing": return answersTo("timing").some((m) => !isAcknowledgement(m) && !QUESTION.test(m));
     }
   };
 
@@ -319,6 +338,9 @@ export function nextLeadStep(input: {
   if (numberInvalid && !checkAsked && required.includes("contact")) {
     return { item: "contact_check", disengaging };
   }
+
+  // Everything in and a brief answer: the next step now, not a pause.
+  if (allIn && contactGiven && (disengaging || isBriefAnswer(latest))) return { item: "next", disengaging };
 
   // Breathe after an ask the visitor answered, unless they are drifting
   // off. The turn after the name carries the understand question: it
@@ -507,6 +529,94 @@ export function latinLanguageOf(text: string): "en" | "es" | "tr" | null {
   return scores[0].n >= 2 && scores[0].n >= 2 * scores[1].n ? scores[0].lang : null;
 }
 
+// ── Every reply leads, until the close ──────────────────────────────
+//
+// Three replies on prof-clinic (2026-12-14) ended with nothing for the
+// visitor to answer, all on turns with no lead step: the pause after an
+// answer. Until the next step has been stated, a reply that asks nothing
+// gets a light offer, in their language, alternating so the same one is
+// never made twice running.
+
+export const LEAD_OFFERS: Record<FallbackLanguage, [string, string]> = {
+  en: ["Would you like me to explain how the process works?", "Is there anything you'd like to know more about?"],
+  ar: ["هل تود أن أشرح لك كيف تسير العملية؟", "هل هناك شيء تود معرفة المزيد عنه؟"],
+  ru: ["Хотите, я расскажу, как проходит весь процесс?", "Есть ли что-то, о чём вы хотели бы узнать подробнее?"],
+  tr: ["Sürecin nasıl işlediğini anlatmamı ister misiniz?", "Daha fazla bilgi almak istediğiniz bir şey var mı?"],
+  es: ["¿Quieres que te explique cómo funciona el proceso?", "¿Hay algo sobre lo que te gustaría saber más?"],
+  zh: ["需要我为您介绍一下整个流程吗？", "您还有什么想进一步了解的吗？"],
+  ja: ["流れについてご説明しましょうか？", "ほかに詳しく知りたいことはありますか？"],
+};
+
+/** The state block's line on a turn with no step: end on something they can answer. */
+export const LEAD_LINE = "End your reply with something for them to answer: one short question, or a light offer to explain more. Never end on a statement alone.";
+
+/** Whether this turn's reply must lead: not the close, not when they asked for room. */
+export function mustLead(input: { step: LeadStep; history: Turn[]; hesitationRepeated: boolean; impatient: boolean; priceStepDue: boolean }): boolean {
+  if (input.step?.item === "next" || input.step?.item === "wind_down") return false;
+  if (input.hesitationRepeated || input.impatient || input.priceStepDue) return false;
+  return !input.history.some((t) => t.role === "assistant" && statesNextStep(t.content));
+}
+
+/** A reply that asks nothing gets a light offer, never the one made last. */
+export function ensureLeads(
+  reply: string,
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReplies: string[] }
+): { reply: string; outcome: "not_needed" | "appended" | "skipped_no_language" } {
+  if (QUESTION.test(reply)) return { reply, outcome: "not_needed" };
+  const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
+  if (!language) return { reply, outcome: "skipped_no_language" };
+  const [first, second] = LEAD_OFFERS[language];
+  const lastOffer = [...context.previousReplies].reverse().find((r) => r.includes(first) || r.includes(second));
+  const offer = lastOffer?.includes(first) ? second : first;
+  return { reply: `${reply.trimEnd()}\n\n${offer}`, outcome: "appended" };
+}
+
+// ── The name, not in every reply ────────────────────────────────────
+//
+// "Thank you, Soso" in almost every reply (2026-12-14). The name is
+// dropped from a reply when either of the two before it used it; the
+// reply right after it was given keeps it, since neither before did.
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const L = "\\p{L}";
+const nameRe = (name: string, flags = "iu") => new RegExp(`(?<!${L})${escapeRe(name)}(?!${L})`, flags);
+
+/** The visitor's name: from the lead, or their answer right after it was asked. */
+export function knownName(history: Turn[], leadName: string | null | undefined): string | null {
+  const fromLead = leadName?.trim();
+  if (fromLead) return fromLead;
+  for (let i = 0; i < history.length - 1; i++) {
+    if (history[i].role !== "assistant" || !ASKS.name.test(history[i].content)) continue;
+    const answer = history.slice(i + 1).find((t) => t.role === "user")?.content.trim() ?? "";
+    if (answer && !QUESTION.test(answer) && !hasNumber(answer) && answer.split(/\s+/).length <= 3) return answer;
+  }
+  return null;
+}
+
+export function mentionsName(reply: string, name: string): boolean {
+  return nameRe(name).test(reply);
+}
+
+/** The reply without the name where it is only an address ("Thanks, Soso." / "Soso, could you…" / "يا خالد"). */
+export function dropName(reply: string, name: string, previousReplies: string[]): { reply: string; dropped: boolean } {
+  const recent = previousReplies.slice(-2);
+  if (!mentionsName(reply, name) || !recent.some((r) => mentionsName(r, name))) return { reply, dropped: false };
+  const n = escapeRe(name);
+  let out = reply
+    // "Thank you, Soso." / "Thank you, Soso, and…" / "… Soso—you"
+    .replace(new RegExp(`[,،]\\s*${n}(?!${L})(?=\\s*[.!?。！？؟,،—–-]|\\s*$)`, "giu"), "")
+    // "Soso, could you…" at the start of a sentence: capitalise what follows.
+    .replace(new RegExp(`(^|[.!?。！？؟]\\s+)${n}[,،]\\s*(${L})`, "giu"), (_m, pre: string, c: string) => pre + c.toUpperCase())
+    // Arabic vocative: "يا خالد".
+    .replace(new RegExp(`\\s*يا\\s+${n}(?!${L})`, "gu"), "")
+    // Chinese / Japanese: "王伟，" at the start.
+    .replace(new RegExp(`(^|[。！？]\\s*)${n}[，、]\\s*`, "gu"), "$1")
+    // "Thank you Soso." without a comma.
+    .replace(new RegExp(`\\s+${n}(?=[.!?。！？؟])`, "giu"), "");
+  out = out.replace(/\s+([.,!?،؟])/g, "$1").replace(/ {2,}/g, " ").trim();
+  return { reply: out, dropped: out !== reply.trim() };
+}
+
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";
 
 /**
@@ -521,6 +631,25 @@ export function windDownReply(reply: string, latestVisitorMessage: string): stri
     .filter((x) => !NEXT_STATED.test(x) && !(noQuestions && QUESTION.test(x)))
     .join("")
     .trim();
+}
+
+/** The language of a fixed sentence for this visitor. */
+function languageFor(reply: string, visitorMessages: string[], chatLanguage?: string | null): FallbackLanguage | null {
+  // A passive visitor may have written nothing long enough to read a
+  // script from ("ok", "طيب"), so the messages are also read together.
+  const together = [visitorMessages.join(" ")];
+  // Latin script cannot tell English from Spanish from Turkish, and the
+  // tenant's setting broke the tie: a Spanish visitor on an English-
+  // language tenant got the English sentence (2026-12-04). The reply
+  // itself is in their language, so it decides when it can.
+  const latin = detectScript(visitorMessages) === "latin" || detectScript(together) === "latin";
+  return (
+    (latin ? latinLanguageOf(`${reply} ${visitorMessages.join(" ")}`) : null) ??
+    fallbackLanguage(visitorMessages, chatLanguage) ??
+    fallbackLanguage(together, chatLanguage) ??
+    // A Latin-script visitor whose language the setting cannot decide: English.
+    ((detectScript(visitorMessages) ?? detectScript(together)) === "latin" ? "en" : null)
+  );
 }
 
 /** Does this reply ask for the item (the contact with its international form)? */
@@ -555,20 +684,7 @@ export function ensureLeadStep(
   } else if (replyAsksFor(reply, step.item)) {
     return { reply, outcome: "model_asked" };
   }
-  // A passive visitor may have written nothing long enough to read a
-  // script from ("ok", "طيب"), so the messages are also read together.
-  const together = [context.visitorMessages.join(" ")];
-  // Latin script cannot tell English from Spanish from Turkish, and the
-  // tenant's setting broke the tie: a Spanish visitor on an English-
-  // language tenant got the English sentence (2026-12-04). The reply
-  // itself is in their language, so it decides when it can.
-  const latin = detectScript(context.visitorMessages) === "latin" || detectScript(together) === "latin";
-  const language =
-    (latin ? latinLanguageOf(`${reply} ${context.visitorMessages.join(" ")}`) : null) ??
-    fallbackLanguage(context.visitorMessages, context.chatLanguage) ??
-    fallbackLanguage(together, context.chatLanguage) ??
-    // A Latin-script visitor whose language the setting cannot decide: English.
-    ((detectScript(context.visitorMessages) ?? detectScript(together)) === "latin" ? "en" : null);
+  const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
   const sentence = LEAD_STEP_SENTENCES[language][step.item];
   if (step.item === "wind_down") {

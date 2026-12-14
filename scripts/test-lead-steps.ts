@@ -16,6 +16,13 @@ import {
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
   NUMBER_CHECK,
+  dropName,
+  ensureLeads,
+  isAcknowledgement,
+  knownName,
+  LEAD_OFFERS,
+  mentionsName,
+  mustLead,
   latinLanguageOf,
   statesNextStep,
   reflectionDue,
@@ -228,6 +235,65 @@ check("a reply that stated it itself is left alone", nextStated.outcome === "mod
 const nextStatement = ensureLeadStep("Thanks, David.", { item: "next", disengaging: true }, { visitorMessages: ["hi, looking into implants", "ok"] });
 check("a reply with no question keeps all of itself", nextStatement.reply === `Thanks, David.\n\n${LEAD_STEP_SENTENCES.en.next}`);
 
+// ── prof-clinic, 2026-12-14, visitor "Soso" (an engaged visitor) ────
+const SOSO: T[] = [
+  GREETING,
+  V("Dental treatment"),
+  A("We offer dental treatments including implants, crowns and teeth whitening. What are you hoping to change about your smile?"),
+  V("implants"),
+  A("Dental implants can replace missing teeth. May we have your name?"),
+  V("soso"),
+  A("Nice to meet you, Soso. What's the main thing you're hoping to achieve, and how is the current situation affecting you?"),
+  V("i want to get back my applity to eat ad smile confindently"),
+  A("You want to be able to eat comfortably again and smile with confidence, Soso. We understand how much that can matter in everyday life."),
+  V("yes"),
+  A("Getting back to enjoying food and smiling without worry is important. Roughly when would you like to come to Istanbul for treatment?"),
+  V("next month"),
+  A("Next month gives us a timeframe to work with, Soso. How many teeth are you missing?"),
+  V("all"),
+];
+const sosoStep = step(SOSO, { ...none, name: true });
+check("1. 'next month' answered timing: it is never asked again (it was, turn 7)", sosoStep?.item !== "timing", JSON.stringify(sosoStep));
+check("a short answer can be an answer; an acknowledgement is not", !isAcknowledgement("next month") && !isAcknowledgement("March") && isAcknowledgement("ok") && isAcknowledgement("okkkk") && isAcknowledgement("طيب") && isAcknowledgement("好的") && isAcknowledgement("Yes!"));
+check("'ok' to the timing question still leaves it open", step([...SOSO.slice(0, 11), V("ok"), A("Implants take two visits."), V("ok")], { ...none, name: true })?.item === "timing");
+
+// Turn 14: everything in, "no" to a question that mentioned the photo. The next step, not a pause.
+const sosoEnd = [...SOSO, A("What's the best number, with the country code?"), V("+44 7911 123456"), A("Could you share a photo here?"), V("[Photo attached: x.jpg]"), A("Thank you for sharing the photo, Soso. Are there any health conditions we should know about?"), V("no")];
+check("2. everything in and a brief answer: the next step, even after a reply that mentioned the photo", step(sosoEnd, { name: true, contact: true, photoSent: true })?.item === "next", JSON.stringify(step(sosoEnd, { name: true, contact: true, photoSent: true })));
+
+// The model's own wording of the next step.
+const sosoFinal = "We're glad that sounds good, Soso. Our team will review your details and contact you on the number you gave.";
+check("3. 'Our team will review your details and contact you…' is the next step stated", statesNextStep(sosoFinal));
+check("so the fixed sentence is not added again", ensureLeadStep(sosoFinal, { item: "next", disengaging: true }, { visitorMessages: ["implants", "great"] }).outcome === "model_asked");
+check("still not a mere 'our team will need to assess'", !statesNextStep("Our team will need to assess your case before confirming a treatment plan."));
+
+// Dead ends: the reflection, the apology, the hotel reply.
+const leadsCtx = { visitorMessages: ["implants", "soso", "i want to get back my ability to eat and smile confidently"], previousReplies: [] as string[] };
+const reflectionTurn = ensureLeads("You want to be able to eat comfortably again and smile with confidence. We understand how much that can matter in everyday life.", leadsCtx);
+check("4. a reply ending on a statement gets a light offer", reflectionTurn.outcome === "appended" && reflectionTurn.reply.endsWith(LEAD_OFFERS.en[0]), reflectionTurn.reply);
+check("never the same offer twice running", ensureLeads("Thank you.", { ...leadsCtx, previousReplies: [reflectionTurn.reply] }).reply.endsWith(LEAD_OFFERS.en[1]));
+check("a reply with a question is left alone", ensureLeads("Roughly when would you like to come?", leadsCtx).outcome === "not_needed");
+check("in their language", ensureLeads("شكراً لك.", { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان"], previousReplies: [] }).reply.endsWith(LEAD_OFFERS.ar[0]));
+for (const [lang, [a, b]] of Object.entries(LEAD_OFFERS)) check(`both ${lang} offers end on a question and differ`, /[?？؟]$/.test(a) && /[?？؟]$/.test(b) && a !== b);
+const lead = (hist: T[], s: Parameters<typeof mustLead>[0]["step"] = null, extra = {}) => mustLead({ step: s, history: hist, hesitationRepeated: false, impatient: false, priceStepDue: false, ...extra });
+check("must lead on a pause turn before the close", lead(SOSO));
+check("not on the close itself, nor in the wind-down", !lead(SOSO, { item: "next", disengaging: true }) && !lead(SOSO, { item: "wind_down", disengaging: true }));
+check("not once the next step has been stated", !lead([...SOSO, A(sosoFinal), V("great")]));
+check("not when they asked for room twice, are impatient, or asked a price", !lead(SOSO, null, { hesitationRepeated: true }) && !lead(SOSO, null, { impatient: true }) && !lead(SOSO, null, { priceStepDue: true }));
+
+// The name.
+check("the name, from the lead or from the answer to the ask", knownName(SOSO, null) === "soso" && knownName(SOSO, "Soso") === "Soso" && knownName([GREETING, V("hi")], null) === null);
+const prevTwo = ["Nice to meet you, Soso. What are you hoping for?", "You want to eat comfortably again, Soso."];
+check("5. not in a reply when one of the two before used it", dropName("Next month gives us a timeframe to work with, Soso. How many teeth are you missing?", "soso", prevTwo).reply === "Next month gives us a timeframe to work with. How many teeth are you missing?");
+check("at the start of a sentence, the next word is capitalised", dropName("Thank you. Soso, could you share a photo?", "Soso", prevTwo).reply === "Thank you. Could you share a photo?");
+check("an em dash after the name", dropName("You’re right, Soso—you already said next month.", "Soso", prevTwo).reply === "You’re right—you already said next month.");
+check("Arabic: 'يا خالد'", dropName("شكراً يا خالد. هل لديك صورة؟", "خالد", ["أهلاً يا خالد"]).reply === "شكراً. هل لديك صورة؟");
+check("Chinese: '王伟，'", dropName("王伟，您大概什么时候过来？", "王伟", ["好的，王伟。"]).reply === "您大概什么时候过来？");
+check("kept when neither of the two before used it, so the reply after it is learned keeps it", dropName("Nice to meet you, Soso.", "soso", ["May we have your name?", "Dental implants can replace missing teeth."]).dropped === false);
+check("kept when it was used three replies back only", dropName("Thank you, Soso.", "Soso", ["Thanks, Soso.", "Next month works.", "How many teeth?"]).dropped === false);
+check("a name with a regex character is matched literally", dropName("Thank you, J.R.", "J.R", ["Hello, J.R."]).dropped === true && !mentionsName("Thank you, JAR.", "J.R"));
+check("a name inside a longer word is not the name", !mentionsName("Sosonia", "Soso"));
+
 // ── Found in the 9-case run of 2026-12-04 ───────────────────────────
 check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
 check("the Chinese next-step sentence is", statesNextStep(LEAD_STEP_SENTENCES.zh.next));
@@ -289,7 +355,9 @@ check("in Arabic too", !arStay.includes("duration"));
 // ── The route ───────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
-check("hands it to the state block, with the reflection", /businessFacts,\n\s+leadStep,\n\s+reflection\n\s+\);/.test(route));
+check("hands it to the state block, with the reflection and the lead rule", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null\n\s+\);/.test(route));
+check("every reply leads until the close, then the name rule, before the leak check", route.indexOf("ensureLeads(led.reply") > 0 && route.indexOf("dropName(") > route.indexOf("ensureLeads(led.reply") && route.indexOf("dropName(") < route.indexOf("containsInternalState(candidate"));
+check("what they did is on the turn's meta", /leadsOutcome: ledOn\.outcome/.test(route) && /nameDropped: true/.test(route));
 check("the photo setting decides over the judgement", /withPhotoSetting\([\s\S]{0,200}tenant\.settings\.ask_for_photo/.test(route));
 check("the saved number reaches the validity check", /contactText: leadSoFar\?\.contact_info/.test(route));
 check("their goal lands on the lead, from the transcript", /const goal = visitorGoal\(turns\);\n\s+if \(goal\) qualificationUpdates\.visitor_goal = goal;/.test(route));

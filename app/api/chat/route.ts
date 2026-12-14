@@ -9,7 +9,18 @@ import { recordConversationStart } from "@/lib/conversation-metering";
 import { keepAlive } from "@/lib/keep-alive";
 import { formatEntryForPrompt } from "@/lib/knowledge-base";
 import { buildConversationStateBlock, detectHesitation, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
-import { ensureLeadStep, nextLeadStep, reflectionDue, reflects, requiredLeadItems, visitorGoal } from "@/lib/lead-steps";
+import {
+  dropName,
+  ensureLeadStep,
+  ensureLeads,
+  knownName,
+  mustLead,
+  nextLeadStep,
+  reflectionDue,
+  reflects,
+  requiredLeadItems,
+  visitorGoal,
+} from "@/lib/lead-steps";
 import { factsQueryText, selectBusinessFacts } from "@/lib/business-facts";
 import { generateEmbedding } from "@/lib/embeddings";
 import { decidePriceStep, ensurePriceStep } from "@/lib/price-next-step";
@@ -882,6 +893,14 @@ async function handleChat(body: Record<string, unknown>) {
 
   // They have just told us about their situation: reflect it back.
   const reflection = reflectionDue(turnsWithLatest);
+  // Until the next step is stated, every reply ends on something they can answer.
+  const leads = mustLead({
+    step: leadStep,
+    history: turnsWithLatest,
+    hesitationRepeated: hesitating && detectHesitation(turnsWithLatest).occurrences > 1,
+    impatient: signals.impatience,
+    priceStepDue: priceStep.kind !== "none",
+  });
   const stateBlock = buildConversationStateBlock(
     turnsWithLatest,
     entriesForState,
@@ -891,7 +910,8 @@ async function handleChat(body: Record<string, unknown>) {
     priceStep,
     businessFacts,
     leadStep,
-    reflection
+    reflection,
+    leads && leadStep === null
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -1014,7 +1034,15 @@ async function handleChat(body: Record<string, unknown>) {
     console.warn("[lead] reply did not ask the lead step", { sessionId, tenantId, item: leadStep?.item, outcome: led.outcome });
   }
 
-  const candidate = led === null ? fallback : led.reply;
+  // Every reply leads until the close, and the name is not in every reply.
+  const previousReplies = (history ?? []).filter((row) => row.role === "assistant").map((row) => row.content);
+  const ledOn =
+    led === null || !leads
+      ? null
+      : ensureLeads(led.reply, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
+  const name = knownName(turnsWithLatest, leadSoFar?.name);
+  const named = led === null || !name ? null : dropName(ledOn?.reply ?? led.reply, name, previousReplies);
+  const candidate = led === null ? fallback : named?.reply ?? ledOn?.reply ?? led.reply;
 
   // Belt and braces: whatever happened above, nothing internal is served.
   //
@@ -1101,6 +1129,8 @@ async function handleChat(body: Record<string, unknown>) {
       priceStep: priceStep.kind,
       priceStepOutcome: priced?.outcome ?? "not_needed",
       ...(reflection ? { reflection: reflects(reply, reflection) ? "reflected" : "not_reflected" } : {}),
+      ...(ledOn ? { leadsOutcome: ledOn.outcome } : {}),
+      ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,
       replyModel: experimentModel,
       replyAttempts: replyAttempts.length,
