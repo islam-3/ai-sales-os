@@ -3,12 +3,16 @@ import { Phone, AlertTriangle, MessagesSquare } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatusDropdown } from "./StatusDropdown";
 import { QualificationDetails } from "./QualificationDetails";
-import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES } from "@/lib/dashboard";
+import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES, shownScore, type ShownScore } from "@/lib/dashboard";
 import { needsCountryCode, numberLooksInvalid } from "@/lib/phone-number";
 
-function ScoreBadge({ score }: { score: number | null }) {
+function ScoreBadge({ shown }: { shown: ShownScore }) {
+  const { score, capped, modelScore } = shown;
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1">
+    <div
+      className="flex shrink-0 flex-col items-center gap-1"
+      title={capped ? `Scored ${modelScore}, capped while the number looks invalid` : undefined}
+    >
       <div
         className={`flex h-11 w-11 items-center justify-center rounded-full border text-sm font-semibold tabular-nums ${
           SCORE_TIER_CLASSES[getScoreTier(score)]
@@ -19,6 +23,11 @@ function ScoreBadge({ score }: { score: number | null }) {
       <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
         Score
       </span>
+      {capped && (
+        <span className="max-w-[5.5rem] text-center text-[10px] leading-tight text-amber-700 dark:text-amber-500">
+          Capped: invalid number
+        </span>
+      )}
     </div>
   );
 }
@@ -63,7 +72,7 @@ export function LeadCard({ lead }: { lead: LeadProfile }) {
             )}
           </div>
 
-          <ScoreBadge score={lead.qualification_score} />
+          <ScoreBadge shown={shownScore(lead)} />
         </div>
 
         {lead.ai_summary && (

@@ -2,6 +2,8 @@
 // dashboard. Kept free of Supabase calls / React so the KPI and insight
 // logic is easy to reason about and reuse across server components.
 
+import { numberLooksInvalid } from "./phone-number";
+
 // Two states only: "new" is the default — the lead hasn't been delivered
 // anywhere yet. "sent" means the business has marked it as sent/handled;
 // for now that's a manual toggle here, and will later be set automatically
@@ -72,6 +74,27 @@ export function getScoreTier(score: number | null): ScoreTier {
   if (score !== null && score >= 70) return "hot";
   if (score !== null && score >= 40) return "warm";
   return "cold";
+}
+
+/**
+ * The highest score a lead can show while its number looks invalid.
+ *
+ * The model scores how strong and ready a lead is, and it scored "soma"
+ * (2026-12-03) 85 with "+1222222222222222222" as the only contact: a lead
+ * nobody can reach ranked as hot. Capped where the score is used, never
+ * stored, like the flag itself (lib/phone-number.ts): a valid number,
+ * from the visitor or a rep, restores the model's score with nothing to
+ * migrate or undo.
+ */
+export const UNREACHABLE_SCORE_CAP = 40;
+
+export type ShownScore = { score: number | null; capped: boolean; modelScore: number | null };
+
+/** The score to show and to average: the model's, capped while the number looks invalid. */
+export function shownScore(lead: Pick<LeadProfile, "qualification_score" | "contact_info">): ShownScore {
+  const modelScore = lead.qualification_score;
+  const capped = modelScore !== null && modelScore > UNREACHABLE_SCORE_CAP && numberLooksInvalid(lead.contact_info);
+  return { score: capped ? UNREACHABLE_SCORE_CAP : modelScore, capped, modelScore };
 }
 
 // Semantic tokens again, for the same reason as STATUS_META: a lead
@@ -170,8 +193,10 @@ export function computeKpis(leads: LeadProfile[]): DashboardKpis {
     if (createdAt >= weekStart) thisWeekCount += 1;
     if (createdAt >= monthStart) thisMonthCount += 1;
 
-    if (lead.qualification_score !== null) {
-      scoreSum += lead.qualification_score;
+    // The capped score, so the average agrees with the cards.
+    const { score } = shownScore(lead);
+    if (score !== null) {
+      scoreSum += score;
       scoreCount += 1;
     }
 
