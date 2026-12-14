@@ -213,6 +213,21 @@ const afterNumber = step(numberJustGiven, none, { required: ["name", "contact"] 
 check("a number in the conversation counts as the contact", afterNumber?.item === "next", JSON.stringify(afterNumber));
 check("'nothing really', once everything is in, is brief: the next step", step([...numberJustGiven.slice(0, -1), V("nothing really")], none, { required: ["name", "contact"] })?.item === "next");
 
+// ── The production smoke run of 2026-12-14 ──────────────────────────
+const SMOKE_12 = "No problem, David. Our implant package includes a five-star hotel. Do you have any medical conditions or take any medications that our dental team should know about?";
+const nextAdded = ensureLeadStep(SMOKE_12, { item: "next", disengaging: true }, { visitorMessages: ["hi, looking into implants", "ok'"] });
+check(
+  "the next step added: the reply's own closing question goes, so it ends on the next step",
+  nextAdded.reply === `No problem, David. Our implant package includes a five-star hotel.\n\n${LEAD_STEP_SENTENCES.en.next}`,
+  nextAdded.reply
+);
+const nextOnlyQ = ensureLeadStep("هل لديك أي حالات صحية؟", { item: "next", disengaging: true }, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "تمام"] });
+check("a reply that was only a question: the next-step sentence alone", nextOnlyQ.reply === LEAD_STEP_SENTENCES.ar.next, nextOnlyQ.reply);
+const nextStated = ensureLeadStep("Thanks, David. Our team will contact you on the number you gave. Anything else on your mind?", { item: "next", disengaging: true }, { visitorMessages: ["hi, looking into implants", "ok"] });
+check("a reply that stated it itself is left alone", nextStated.outcome === "model_asked");
+const nextStatement = ensureLeadStep("Thanks, David.", { item: "next", disengaging: true }, { visitorMessages: ["hi, looking into implants", "ok"] });
+check("a reply with no question keeps all of itself", nextStatement.reply === `Thanks, David.\n\n${LEAD_STEP_SENTENCES.en.next}`);
+
 // ── Found in the 9-case run of 2026-12-04 ───────────────────────────
 check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
 check("the Chinese next-step sentence is", statesNextStep(LEAD_STEP_SENTENCES.zh.next));

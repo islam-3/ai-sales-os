@@ -576,9 +576,10 @@ export function ensureLeadStep(
     const line = sameWords(sentence, context.previousReply ?? "") ? WIND_DOWN_ALTERNATE[language] : sentence;
     return { reply: line, outcome: "trimmed" };
   }
-  // "next" is a statement, added after the reply as it stands.
-  if (step.item === "next") return { reply: `${reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
-  // Drop a closing question of the reply's own, so the message asks one thing.
+  // Drop a closing question of the reply's own, so the message asks one
+  // thing, or, for "next", ends on the next step rather than a question
+  // left hanging before it ("…any medications…? Our team will contact
+  // you…", production smoke run of 2026-12-14).
   const trimmed = reply.trimEnd().replace(/(^|[.!。！\n])[^.!?。！？؟\n]*[?？؟]\s*$/, "$1").trimEnd();
   // A reply that was only that question becomes the fixed sentence alone,
   // never both: "متى تقريباً تودّ القدوم…؟ متى تفكر تقريباً في القدوم؟".
