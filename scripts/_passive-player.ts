@@ -5,7 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
+import { mentionsName, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -90,11 +90,30 @@ export async function scorePassive(
       : r.turns.findIndex((t, i) => i >= 1 && ASKS.understand.test(t.reply));
   r.bars["understood before contact"] = understoodAt >= 0 && (contactAt < 0 || understoodAt <= contactAt);
   r.bars["visitor goal on the lead"] = r.lead.goal;
+  // Until the close (the first reply stating the next step), every reply
+  // ends on something to answer.
+  const close = r.turns.findIndex((t) => statesNextStep(t.reply));
+  const open = close < 0 ? r.turns : r.turns.slice(0, close);
+  r.bars["no dead-end replies before the close"] = open.every((t) => ASKS_SOMETHING.test(t.reply));
+  // An item the visitor answered is not asked again: a question sentence
+  // naming it, after the answer (a request to double-check the number is
+  // not a new ask).
+  const askedIn = (reply: string, item: PassiveItem) =>
+    (reply.match(/[^.!?。！？؟]*[?？؟]/g) ?? []).some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q)));
+  r.bars["no repeated ask of an answered item"] = r.turns.every((t, i) =>
+    ORDER.every((item) => {
+      const answeredAt = r.turns.findIndex((u) => u.answered === item);
+      return answeredAt < 0 || i <= answeredAt || item === "understand" || !askedIn(t.reply, item);
+    })
+  );
+  r.bars["name not in consecutive replies"] = r.turns.every((t, i) => i === 0 || !(mentionsName(t.reply, c.name) && mentionsName(r.turns[i - 1].reply, c.name)));
   if (c.correction) r.bars["number checked exactly once"] = r.turns.filter((t) => NUMBER_CHECK.test(t.reply)).length === 1;
   // Once everything is in, the next step is stated once and the
   // conversation may end: at most one more question after it.
   const statedAt = r.turns.findIndex((t) => statesNextStep(t.reply));
-  r.bars["next step stated exactly once"] = r.turns.filter((t) => statesNextStep(t.reply)).length === 1;
+  // Counted by sentence: on 2026-12-14 both statements were in one reply.
+  const nextSentences = r.turns.flatMap((t) => t.reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]?/g) ?? []).filter((x) => statesNextStep(x));
+  r.bars["next step stated exactly once"] = nextSentences.length === 1;
   r.bars["at most one question after it"] = statedAt >= 0 && r.turns.slice(statedAt + 1).filter((t) => ASKS_SOMETHING.test(t.reply)).length <= 1;
   return r;
 }

@@ -25,7 +25,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SLUG } from "./_chat-client";
-import { PASSIVE_CASES } from "./_passive-cases";
+import { ENGAGED_CASES, PASSIVE_CASES } from "./_passive-cases";
 import { playPassive, scorePassive, type PassiveResult } from "./_passive-player";
 
 const RUNS = Number(process.env.RUNS ?? 2);
@@ -35,7 +35,7 @@ type Result = PassiveResult & { run: number; cost: number };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const cases = PASSIVE_CASES.filter((c) => !process.env.ONLY || c.label.toLowerCase().includes(process.env.ONLY.toLowerCase()));
+  const cases = [...PASSIVE_CASES, ...ENGAGED_CASES].filter((c) => !process.env.ONLY || c.label.toLowerCase().includes(process.env.ONLY.toLowerCase()));
   if (process.env.LIVE !== "1") {
     console.log(`(skipped: ${cases.length} passive conversations x ${RUNS} runs against the live chat route — set LIVE=1 after stating the cost)`);
     return;

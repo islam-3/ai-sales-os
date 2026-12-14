@@ -38,6 +38,29 @@ export type PassiveCase = {
   sharesAt?: number;
 };
 
+/**
+ * An ENGAGED visitor: answers in full, gives details when asked, says
+ * "great". prof-clinic, 2026-12-14, visitor "Soso": three replies ended
+ * with nothing to answer, timing was asked again after "next month", the
+ * next step was stated twice, and the name was in almost every reply.
+ */
+export const ENGAGED_CASES: PassiveCase[] = [
+  {
+    label: "English (engaged, the 2026-12-14 conversation)",
+    script: "latin",
+    lines: ["Dental treatment", "implants", "yes", "all", "ok", "one week", "no", "great"],
+    answers: {
+      name: "Soso",
+      understand: "i want to get back my ability to eat and smile confidently",
+      timing: "next month",
+      contact: "+44 7911 123456",
+      photo: "I'll send it on WhatsApp later",
+    },
+    name: "Soso",
+    digits: "447911123456",
+  },
+];
+
 export const PASSIVE_CASES: PassiveCase[] = [
   {
     // The real conversation of 2026-11-29, line for line, with details only when asked.

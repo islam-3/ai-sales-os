@@ -46,7 +46,7 @@ import { replyScript } from "../lib/visitor-language";
 let businessForScript: { name?: string; material?: string } = {};
 import { runDashboardChecks } from "./smoke-dashboard";
 import { CASES, HESITATION_TURN, type Case } from "./_smoke-cases";
-import { PASSIVE_CASES } from "./_passive-cases";
+import { ENGAGED_CASES, PASSIVE_CASES } from "./_passive-cases";
 import { playPassive, scorePassive } from "./_passive-player";
 
 const FALLBACKS = allSafeFallbacks();
@@ -364,8 +364,16 @@ async function main() {
   // passive conversation (English, the real one, line for line) with the
   // bars of scripts/measure-passive-visitor.ts, every one hard. About
   // $0.07 a run: 16 to 20 turns at the measured $0.004 a turn.
-  if (!only || "passive".includes(only)) {
-    const c = PASSIVE_CASES[0];
+  //
+  // And beside it an ENGAGED one (2026-12-14, "Soso", line for line),
+  // which the passive visitor cannot see: dead-end replies, an answered
+  // item asked again, the next step twice, the name in every reply.
+  // About $0.08 more a run. "ONLY=passive" or "ONLY=engaged" runs one.
+  const conversationCases = [
+    { c: PASSIVE_CASES[0], kind: "passive" },
+    { c: ENGAGED_CASES[0], kind: "engaged" },
+  ].filter(({ kind }) => !only || kind.includes(only));
+  for (const { c, kind } of conversationCases) {
     const { supabaseServer } = await import("../lib/supabase-server");
     const played = await playPassive(c);
     const r = await scorePassive(
@@ -380,13 +388,13 @@ async function main() {
       if (ok === false) {
         findings.push({
           severity: "hard",
-          case: `Passive visitor (${c.label})`,
+          case: `${kind === "passive" ? "Passive" : "Engaged"} visitor (${c.label})`,
           what: `bar failed: ${bar}`,
           detail: `session ${r.sessionId}; ${r.turns.length} turns; last reply: ${(r.turns[r.turns.length - 1]?.reply ?? "").slice(0, 120)}`,
         });
       }
     }
-    console.log(`\n── Passive visitor: ${r.turns.length} turns, ${Object.values(r.bars).filter((v) => v === false).length} bar(s) failed (session ${r.sessionId})`);
+    console.log(`\n── ${kind === "passive" ? "Passive" : "Engaged"} visitor: ${r.turns.length} turns, ${Object.values(r.bars).filter((v) => v === false).length} bar(s) failed (session ${r.sessionId})`);
   }
 
   // One timeout is luck; most turns is an outage. See CLASSIFIER_DOWN_SHARE.
