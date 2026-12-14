@@ -289,6 +289,9 @@ check("at the start of a sentence, the next word is capitalised", dropName("Than
 check("an em dash after the name", dropName("You’re right, Soso—you already said next month.", "Soso", prevTwo).reply === "You’re right—you already said next month.");
 check("Arabic: 'يا خالد'", dropName("شكراً يا خالد. هل لديك صورة؟", "خالد", ["أهلاً يا خالد"]).reply === "شكراً. هل لديك صورة؟");
 check("Chinese: '王伟，'", dropName("王伟，您大概什么时候过来？", "王伟", ["好的，王伟。"]).reply === "您大概什么时候过来？");
+// The 5-case run of 2026-12-14: "好的，王伟。" in reply after reply.
+check("Chinese: '好的，王伟。'", dropName("好的，王伟。祝您今天愉快。", "王伟", ["不客气，王伟。"]).reply === "好的。祝您今天愉快。");
+check("Chinese: '不客气，王伟，'", dropName("不客气，王伟，祝您一切顺利！", "王伟", ["好的，王伟。"]).reply === "不客气，祝您一切顺利！");
 check("kept when neither of the two before used it, so the reply after it is learned keeps it", dropName("Nice to meet you, Soso.", "soso", ["May we have your name?", "Dental implants can replace missing teeth."]).dropped === false);
 check("kept when it was used three replies back only", dropName("Thank you, Soso.", "Soso", ["Thanks, Soso.", "Next month works.", "How many teeth?"]).dropped === false);
 check("a name with a regex character is matched literally", dropName("Thank you, J.R.", "J.R", ["Hello, J.R."]).dropped === true && !mentionsName("Thank you, JAR.", "J.R"));

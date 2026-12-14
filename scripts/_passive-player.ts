@@ -5,7 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { mentionsName, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
+import { mentionsName, NEXT_STATED, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -112,7 +112,12 @@ export async function scorePassive(
   // conversation may end: at most one more question after it.
   const statedAt = r.turns.findIndex((t) => statesNextStep(t.reply));
   // Counted by sentence: on 2026-12-14 both statements were in one reply.
-  const nextSentences = r.turns.flatMap((t) => t.reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]?/g) ?? []).filter((x) => statesNextStep(x));
+  // Only in replies that state it (a request for the number that says
+  // "our team may contact you" is not one), then sentence by sentence.
+  const nextSentences = r.turns
+    .filter((t) => statesNextStep(t.reply))
+    .flatMap((t) => t.reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]?/g) ?? [])
+    .filter((x) => NEXT_STATED.test(x));
   r.bars["next step stated exactly once"] = nextSentences.length === 1;
   r.bars["at most one question after it"] = statedAt >= 0 && r.turns.slice(statedAt + 1).filter((t) => ASKS_SOMETHING.test(t.reply)).length <= 1;
   return r;

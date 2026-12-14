@@ -603,8 +603,8 @@ export function dropName(reply: string, name: string, previousReplies: string[])
   if (!mentionsName(reply, name) || !recent.some((r) => mentionsName(r, name))) return { reply, dropped: false };
   const n = escapeRe(name);
   let out = reply
-    // "Thank you, Soso." / "Thank you, Soso, and…" / "… Soso—you"
-    .replace(new RegExp(`[,،]\\s*${n}(?!${L})(?=\\s*[.!?。！？؟,،—–-]|\\s*$)`, "giu"), "")
+    // "Thank you, Soso." / "Thank you, Soso, and…" / "… Soso—you" / "好的，王伟。"
+    .replace(new RegExp(`[,،，、]\\s*${n}(?!${L})(?=\\s*[.!?。！？؟,،，、—–-]|\\s*$)`, "giu"), "")
     // "Soso, could you…" at the start of a sentence: capitalise what follows.
     .replace(new RegExp(`(^|[.!?。！？؟]\\s+)${n}[,،]\\s*(${L})`, "giu"), (_m, pre: string, c: string) => pre + c.toUpperCase())
     // Arabic vocative: "يا خالد".
