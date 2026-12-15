@@ -16,6 +16,10 @@ import {
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
   NUMBER_CHECK,
+  countNumber,
+  ensureWhatsapp,
+  photoDeferred,
+  WHATSAPP_SENTENCES,
   dropName,
   ensureLeads,
   isAcknowledgement,
@@ -297,6 +301,21 @@ check("kept when it was used three replies back only", dropName("Thank you, Soso
 check("a name with a regex character is matched literally", dropName("Thank you, J.R.", "J.R", ["Hello, J.R."]).dropped === true && !mentionsName("Thank you, JAR.", "J.R"));
 check("a name inside a longer word is not the name", !mentionsName("Sosonia", "Soso"));
 
+// ── Where to send the photo (re-check of 2026-12-14, turn 10) ───────
+const WA = "(+90) 542 150 1222";
+const askedPhoto = [GREETING, V("implants"), A("Thanks, Soso. Could you share a photo of your teeth so our team can give you a more accurate answer?")];
+check("the photo asked for, and a message that is not one: deferred", photoDeferred([...askedPhoto, V("I'll send it on WhatsApp later")]));
+check("whatever they wrote, without reading it", photoDeferred([...askedPhoto, V("i don't have")]) && photoDeferred([...askedPhoto, V("ok")]));
+check("not when the photo arrived", !photoDeferred([...askedPhoto, V("[Photo attached: a/b.jpg]")]));
+check("not when the last reply did not ask for one", !photoDeferred([GREETING, V("implants"), A("Thank you for sharing the photo."), V("ok")]));
+const deferred = ensureWhatsapp("That's fine. How long would you be able to stay on each visit?", WA, { visitorMessages: ["implants", "I'll send it on WhatsApp later"] });
+check("the reply gains the business's WhatsApp number", deferred.outcome === "appended" && countNumber(deferred.reply, WA) === 1 && deferred.reply.endsWith(WHATSAPP_SENTENCES.en.replace("{number}", WA)), deferred.reply);
+check("once: a reply that gave it, in any spacing, is left alone", ensureWhatsapp("Send it to +90 542 150 1222 on WhatsApp.", WA, { visitorMessages: ["ok"] }).outcome === "model_gave");
+check("never a number of our own: not set, nothing added", ensureWhatsapp("That's fine.", undefined, { visitorMessages: ["ok"] }).reply === "That's fine." && ensureWhatsapp("That's fine.", "", { visitorMessages: ["ok"] }).outcome === "not_set");
+check("in their language", ensureWhatsapp("لا بأس.", WA, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "ما عندي"] }).reply.endsWith(WHATSAPP_SENTENCES.ar.replace("{number}", WA)));
+check("counted however it is written, in any script", countNumber("واتساب: ‎+٩٠ ٥٤٢ ١٥٠ ١٢٢٢", WA) === 1 && countNumber("call 905421501222 or 905421501222", WA) === 2 && countNumber("+90 542 150 12223", WA) === 0);
+for (const [lang, s] of Object.entries(WHATSAPP_SENTENCES)) check(`the ${lang} sentence carries the number once and asks nothing`, countNumber(s.replace("{number}", WA), WA) === 1 && !/[?？؟]/.test(s));
+
 // ── Found in the 9-case run of 2026-12-04 ───────────────────────────
 check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
 check("the Chinese next-step sentence is", statesNextStep(LEAD_STEP_SENTENCES.zh.next));
@@ -359,8 +378,9 @@ check("in Arabic too", !arStay.includes("duration"));
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
 check("hands it to the state block, with the reflection and the lead rule", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null\n\s+\);/.test(route));
-check("every reply leads until the close, then the name rule, before the leak check", route.indexOf("ensureLeads(led.reply") > 0 && route.indexOf("dropName(") > route.indexOf("ensureLeads(led.reply") && route.indexOf("dropName(") < route.indexOf("containsInternalState(candidate"));
+check("every reply leads until the close, then the name rule, before the leak check", route.indexOf("ensureLeads(beforeLeads") > 0 && route.indexOf("dropName(") > route.indexOf("ensureLeads(beforeLeads") && route.indexOf("dropName(") < route.indexOf("containsInternalState(candidate"));
 check("what they did is on the turn's meta", /leadsOutcome: ledOn\.outcome/.test(route) && /nameDropped: true/.test(route));
+check("the route gives it after the lead step and before the lead rule", route.indexOf("ensureWhatsapp(led.reply") > route.indexOf("ensureLeadStep(") && route.indexOf("ensureWhatsapp(led.reply") < route.indexOf("ensureLeads(beforeLeads") && /tenant\.settings\.contact\?\.whatsapp/.test(route));
 check("the photo setting decides over the judgement", /withPhotoSetting\([\s\S]{0,200}tenant\.settings\.ask_for_photo/.test(route));
 check("the saved number reaches the validity check", /contactText: leadSoFar\?\.contact_info/.test(route));
 check("their goal lands on the lead, from the transcript", /const goal = visitorGoal\(turns\);\n\s+if \(goal\) qualificationUpdates\.visitor_goal = goal;/.test(route));

@@ -13,6 +13,8 @@ import {
   dropName,
   ensureLeadStep,
   ensureLeads,
+  ensureWhatsapp,
+  photoDeferred,
   knownName,
   mustLead,
   nextLeadStep,
@@ -1036,13 +1038,19 @@ async function handleChat(body: Record<string, unknown>) {
 
   // Every reply leads until the close, and the name is not in every reply.
   const previousReplies = (history ?? []).filter((row) => row.role === "assistant").map((row) => row.content);
+  // The photo asked for and not sent: where to send it (Business page WhatsApp, if set).
+  const sentTo =
+    led === null || !photoDeferred(turnsWithLatest)
+      ? null
+      : ensureWhatsapp(led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language });
+  const beforeLeads = sentTo?.reply ?? led?.reply ?? "";
   const ledOn =
     led === null || !leads
       ? null
-      : ensureLeads(led.reply, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
+      : ensureLeads(beforeLeads, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
   const name = knownName(turnsWithLatest, leadSoFar?.name);
-  const named = led === null || !name ? null : dropName(ledOn?.reply ?? led.reply, name, previousReplies);
-  const candidate = led === null ? fallback : named?.reply ?? ledOn?.reply ?? led.reply;
+  const named = led === null || !name ? null : dropName(ledOn?.reply ?? beforeLeads, name, previousReplies);
+  const candidate = led === null ? fallback : named?.reply ?? ledOn?.reply ?? beforeLeads;
 
   // Belt and braces: whatever happened above, nothing internal is served.
   //
@@ -1130,6 +1138,7 @@ async function handleChat(body: Record<string, unknown>) {
       priceStepOutcome: priced?.outcome ?? "not_needed",
       ...(reflection ? { reflection: reflects(reply, reflection) ? "reflected" : "not_reflected" } : {}),
       ...(ledOn ? { leadsOutcome: ledOn.outcome } : {}),
+      ...(sentTo ? { whatsappOutcome: sentTo.outcome } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,
       replyModel: experimentModel,

@@ -617,6 +617,53 @@ export function dropName(reply: string, name: string, previousReplies: string[])
   return { reply: out, dropped: out !== reply.trim() };
 }
 
+// ── Where to send the photo ─────────────────────────────────────────
+//
+// "I'll send it on WhatsApp later", and the reply never gave the number
+// (2026-12-14): nowhere to send it. When the photo was just asked for and
+// the visitor's message is not an attachment, whatever they wrote, the
+// reply gives the business's customer-facing WhatsApp number once. Only
+// the number the owner set; never one of our own making.
+
+export const WHATSAPP_SENTENCES: Record<FallbackLanguage, string> = {
+  en: "You can send the photo to us on WhatsApp: {number}",
+  ar: "يمكنك إرسال الصورة إلينا عبر واتساب: {number}",
+  ru: "Фото можно прислать нам в WhatsApp: {number}",
+  tr: "Fotoğrafı bize WhatsApp üzerinden gönderebilirsiniz: {number}",
+  es: "Puedes enviarnos la foto por WhatsApp: {number}",
+  zh: "您可以通过 WhatsApp 把照片发给我们：{number}",
+  ja: "写真はWhatsAppでお送りいただけます：{number}",
+};
+
+/** The photo was asked for in the last reply, and this message is not one. */
+export function photoDeferred(history: Turn[]): boolean {
+  const latestAt = history.map((t) => t.role).lastIndexOf("user");
+  if (latestAt < 0 || history[latestAt].content.includes("[Photo attached:")) return false;
+  const lastReply = history.slice(0, latestAt).reverse().find((t) => t.role === "assistant")?.content ?? "";
+  return QUESTION.test(lastReply) && ASKS.photo.test(lastReply);
+}
+
+/** How many times the number appears in the text, however it is spaced or bracketed. */
+export function countNumber(text: string, number: string): number {
+  const digits = normaliseDigits(number).replace(/\D/g, "");
+  if (digits.length < 7) return 0;
+  const pattern = new RegExp("(?<!\\d)" + digits.split("").join("[\\s().+-]*") + "(?!\\d)", "g");
+  return (normaliseDigits(text).match(pattern) ?? []).length;
+}
+
+/** After a deferred photo: the business's WhatsApp number in the reply, once. */
+export function ensureWhatsapp(
+  reply: string,
+  whatsapp: string | null | undefined,
+  context: { visitorMessages: string[]; chatLanguage?: string | null }
+): { reply: string; outcome: "not_set" | "model_gave" | "appended" | "skipped_no_language" } {
+  if (!whatsapp || normaliseDigits(whatsapp).replace(/\D/g, "").length < 7) return { reply, outcome: "not_set" };
+  if (countNumber(reply, whatsapp) > 0) return { reply, outcome: "model_gave" };
+  const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
+  if (!language) return { reply, outcome: "skipped_no_language" };
+  return { reply: reply.trimEnd() + "\n\n" + WHATSAPP_SENTENCES[language].replace("{number}", whatsapp.trim()), outcome: "appended" };
+}
+
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";
 
 /**
