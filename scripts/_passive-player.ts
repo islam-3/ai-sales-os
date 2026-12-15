@@ -5,7 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { countNumber, mentionsName, NEXT_STATED, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
+import { countNumber, mentionsName, NEXT_STATED, NUMBER_CHECK, reflects, statesNextStep, withoutOwnLines } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -32,7 +32,7 @@ export async function playPassive(c: PassiveCase, options: { maxTurns?: number; 
   while (line < c.lines.length && turns.length < (options.maxTurns ?? Infinity)) {
     // The first reply answers their need; the understand question counts after it.
     const wanted = ORDER.find(
-      (item) => !given.has(item) && ASKS[item].test(lastReply) && (item !== "understand" || turns.length >= 2)
+      (item) => !given.has(item) && ASKS[item].test(withoutOwnLines(lastReply)) && (item !== "understand" || turns.length >= 2)
     );
     const correcting = !!c.correction && !corrected && given.has("contact") && NUMBER_CHECK.test(lastReply);
     const visitor = correcting ? c.correction! : wanted ? c.answers[wanted] : c.lines[line++];
@@ -40,7 +40,7 @@ export async function playPassive(c: PassiveCase, options: { maxTurns?: number; 
     else if (wanted) given.add(wanted);
     const r = await say(sessionId, visitor, options.slug ?? SLUG, { skipCapture: true });
     lastReply = r.reply;
-    turns.push({ visitor, reply: r.reply, asked: ORDER.filter((item) => ASKS[item].test(r.reply)), answered: wanted });
+    turns.push({ visitor, reply: r.reply, asked: ORDER.filter((item) => ASKS[item].test(withoutOwnLines(r.reply))), answered: wanted });
     await pause(1200);
   }
   return { label: c.label, sessionId, turns, lead: { name: false, number: false, goal: false }, bars: {} };
@@ -99,7 +99,7 @@ export async function scorePassive(
   // naming it, after the answer (a request to double-check the number is
   // not a new ask).
   const askedIn = (reply: string, item: PassiveItem) =>
-    (reply.match(/[^.!?。！？؟]*[?？؟]/g) ?? []).some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q)));
+    (withoutOwnLines(reply).match(/[^.!?。！？؟]*[?？؟]/g) ?? []).some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q)));
   r.bars["no repeated ask of an answered item"] = r.turns.every((t, i) =>
     ORDER.every((item) => {
       const answeredAt = r.turns.findIndex((u) => u.answered === item);
@@ -108,10 +108,15 @@ export async function scorePassive(
   );
   r.bars["name not in consecutive replies"] = r.turns.every((t, i) => i === 0 || !(mentionsName(t.reply, c.name) && mentionsName(r.turns[i - 1].reply, c.name)));
   // The photo put off: the very next reply says where to send it, once.
+  // The photo asked for and not sent: from the first photo request on,
+  // the business's WhatsApp number appears exactly once (the product gives
+  // it once in the conversation, whichever reply follows the deferral).
   if (c.defersPhoto) {
-    const deferredAt = r.turns.findIndex((t) => t.answered === "photo");
-    r.bars["WhatsApp number given once after the photo is deferred"] =
-      !!options.whatsapp && deferredAt >= 0 && countNumber(r.turns[deferredAt].reply, options.whatsapp) === 1;
+    const firstPhotoAsk = r.turns.findIndex((t) => t.asked.includes("photo"));
+    const from = firstPhotoAsk < 0 ? [] : r.turns.slice(firstPhotoAsk);
+    const deferred = from.slice(1).some((t) => !t.visitor.includes("[Photo attached:"));
+    const times = from.reduce((n, t) => n + (options.whatsapp ? countNumber(t.reply, options.whatsapp) : 0), 0);
+    r.bars["WhatsApp number given once after the photo is deferred"] = !!options.whatsapp && deferred && times === 1;
   }
   if (c.correction) r.bars["number checked exactly once"] = r.turns.filter((t) => NUMBER_CHECK.test(t.reply)).length === 1;
   // Once everything is in, the next step is stated once and the
