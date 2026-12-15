@@ -270,7 +270,10 @@ export function nextLeadStep(input: {
   impatient: boolean;
   priceStepDue: boolean;
 }): LeadStep {
-  const { history, required, known } = input;
+  const { required, known } = input;
+  // Our own WhatsApp line says "photo": read as an ask, it stalled every
+  // step after it (production smoke run of 2026-12-15).
+  const history = input.history.map((t) => (t.role === "assistant" ? { ...t, content: withoutOwnLines(t.content) } : t));
   const visitorTurns = history.filter((t) => t.role === "user").length;
   // The first reply opens about the business; asking starts from the second.
   if (visitorTurns < 2) return null;
@@ -282,7 +285,16 @@ export function nextLeadStep(input: {
   const replies = history.filter((t) => t.role === "assistant");
   const askedCount = (item: LeadItem) => replies.filter((r) => ASKS[item].test(r.content)).length;
   const lastReply = replies[replies.length - 1]?.content ?? "";
-  const askedLast = LEAD_ITEM_ORDER.filter((item) => ASKS[item].test(lastReply));
+  // Only a first ask earns the pause after it: a photo mentioned again in
+  // reply after reply ("no need to send a photo…") paused every turn
+  // (production smoke run of 2026-12-15).
+  // The understand question counts only after their need ("What would you
+  // like to improve?" in the first reply is about the business).
+  const earlier = (item: LeadItem) =>
+    item === "understand" ? repliesAfterNeed(history).slice(0, -1) : replies.slice(0, -1).map((r) => r.content);
+  const askedLast = LEAD_ITEM_ORDER.filter(
+    (item) => ASKS[item].test(lastReply) && !earlier(item).some((r) => ASKS[item].test(r))
+  );
   // A short reply to a reply that asked for a lead item is an answer
   // ("David", "March"), not drifting off.
   // Not so for the understand question: "nothing" to "how is it
@@ -639,8 +651,34 @@ export const WHATSAPP_SENTENCES: Record<FallbackLanguage, string> = {
 export function photoDeferred(history: Turn[]): boolean {
   const latestAt = history.map((t) => t.role).lastIndexOf("user");
   if (latestAt < 0 || history[latestAt].content.includes("[Photo attached:")) return false;
-  const lastReply = history.slice(0, latestAt).reverse().find((t) => t.role === "assistant")?.content ?? "";
-  return QUESTION.test(lastReply) && ASKS.photo.test(lastReply);
+  // Not once a photo has arrived ("Thank you for sharing the photo. Any
+  // health conditions?" read as asking again).
+  if (history.some((t) => t.role === "user" && t.content.includes("[Photo attached:"))) return false;
+  const replies = history.slice(0, latestAt).filter((t) => t.role === "assistant").map((t) => withoutOwnLines(t.content));
+  const lastReply = replies[replies.length - 1] ?? "";
+  // The first ask only: a photo mentioned again later is not a new request.
+  const askedBefore = replies.slice(0, -1).some((r) => QUESTION.test(r) && ASKS.photo.test(r));
+  return QUESTION.test(lastReply) && ASKS.photo.test(lastReply) && !askedBefore;
+}
+
+/**
+ * The reply without our own WhatsApp line. "You can send the photo to us
+ * on WhatsApp" names the photo; read as asking for one again, it was added
+ * to every reply after it and stalled the lead steps (production smoke
+ * run of 2026-12-15).
+ */
+export function withoutOwnLines(reply: string): string {
+  let out = reply;
+  for (const template of Object.values(WHATSAPP_SENTENCES)) {
+    const prefix = template.split("{number}")[0];
+    let at = out.indexOf(prefix);
+    while (at >= 0) {
+      const end = out.indexOf("\n", at);
+      out = out.slice(0, at) + (end < 0 ? "" : out.slice(end));
+      at = out.indexOf(prefix);
+    }
+  }
+  return out.trim();
 }
 
 /** How many times the number appears in the text, however it is spaced or bracketed. */
@@ -655,10 +693,12 @@ export function countNumber(text: string, number: string): number {
 export function ensureWhatsapp(
   reply: string,
   whatsapp: string | null | undefined,
-  context: { visitorMessages: string[]; chatLanguage?: string | null }
-): { reply: string; outcome: "not_set" | "model_gave" | "appended" | "skipped_no_language" } {
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReplies?: string[] }
+): { reply: string; outcome: "not_set" | "model_gave" | "already_given" | "appended" | "skipped_no_language" } {
   if (!whatsapp || normaliseDigits(whatsapp).replace(/\D/g, "").length < 7) return { reply, outcome: "not_set" };
   if (countNumber(reply, whatsapp) > 0) return { reply, outcome: "model_gave" };
+  // Once in the conversation, not once a turn.
+  if ((context.previousReplies ?? []).some((r) => countNumber(r, whatsapp) > 0)) return { reply, outcome: "already_given" };
   const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
   return { reply: reply.trimEnd() + "\n\n" + WHATSAPP_SENTENCES[language].replace("{number}", whatsapp.trim()), outcome: "appended" };

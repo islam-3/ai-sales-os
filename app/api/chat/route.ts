@@ -1042,7 +1042,7 @@ async function handleChat(body: Record<string, unknown>) {
   const sentTo =
     led === null || !photoDeferred(turnsWithLatest)
       ? null
-      : ensureWhatsapp(led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language });
+      : ensureWhatsapp(led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
   const beforeLeads = sentTo?.reply ?? led?.reply ?? "";
   const ledOn =
     led === null || !leads

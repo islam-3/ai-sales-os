@@ -20,6 +20,7 @@ import {
   ensureWhatsapp,
   photoDeferred,
   WHATSAPP_SENTENCES,
+  withoutOwnLines,
   dropName,
   ensureLeads,
   isAcknowledgement,
@@ -315,6 +316,24 @@ check("never a number of our own: not set, nothing added", ensureWhatsapp("That'
 check("in their language", ensureWhatsapp("لا بأس.", WA, { visitorMessages: ["مرحبا، أفكر في زراعة الأسنان", "ما عندي"] }).reply.endsWith(WHATSAPP_SENTENCES.ar.replace("{number}", WA)));
 check("counted however it is written, in any script", countNumber("واتساب: ‎+٩٠ ٥٤٢ ١٥٠ ١٢٢٢", WA) === 1 && countNumber("call 905421501222 or 905421501222", WA) === 2 && countNumber("+90 542 150 12223", WA) === 0);
 for (const [lang, s] of Object.entries(WHATSAPP_SENTENCES)) check(`the ${lang} sentence carries the number once and asks nothing`, countNumber(s.replace("{number}", WA), WA) === 1 && !/[?？؟]/.test(s));
+
+// The production smoke run of 2026-12-15: our own WhatsApp line ("send the photo")
+// read as asking for a photo, so it was added to every reply and every step stalled.
+const OWN = WHATSAPP_SENTENCES.en.replace("{number}", WA);
+const looped = [
+  GREETING, V("Dental treatment"), A("May we have your name?"), V("David"), A("What are you hoping to achieve?"), V("to eat properly"),
+  A("Roughly when would you like to come?"), V("maybe in March"), A("Would you like to share an X-ray on WhatsApp?"), V("i don't have"),
+  A(`That's okay. Are you missing all your teeth?\n\n${OWN}`), V("hard"),
+];
+check("after our WhatsApp line, the photo is not deferred again", !photoDeferred(looped));
+const unstalled = step(looped, { ...none, name: true });
+check("and the steps go on: the contact is asked", unstalled?.item === "contact", JSON.stringify(unstalled));
+check("our line is ignored as an ask, in any language", !ASKS.photo.test(withoutOwnLines(`Thanks.\n\n${WHATSAPP_SENTENCES.ar.replace("{number}", WA)}`)) && withoutOwnLines(`Thanks.\n\n${OWN}`) === "Thanks.");
+check("not after a photo arrived, though a later reply mentions it", !photoDeferred([...askedPhoto, V("[Photo attached: a/b.jpg]"), A("Thank you for sharing the photo. Any health conditions?"), V("no")]));
+check("not a photo mentioned again later", !photoDeferred([...askedPhoto, V("later"), A("No need to send a photo now. Would you like to know more?"), V("ok")]));
+const goalAnswered = [GREETING, V("Dental treatment"), A("What would you like to improve about your smile?"), V("implants"), A("May we have your name?"), V("David"), A("What's the main thing you're hoping to achieve, and how is it affecting you?"), V("I just want to eat properly and stop hiding my smile")];
+check("a real answer about their goal still gets its turn to be taken in", step(goalAnswered, { ...none, name: true }) === null, JSON.stringify(step(goalAnswered, { ...none, name: true })));
+check("the number is given once in the conversation, not once a turn", ensureWhatsapp("Are you missing all your teeth?", WA, { visitorMessages: ["ok"], previousReplies: [`That is okay.\n\n${OWN}`] }).outcome === "already_given");
 
 // ── Found in the 9-case run of 2026-12-04 ───────────────────────────
 check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
