@@ -10,11 +10,13 @@ import { keepAlive } from "@/lib/keep-alive";
 import { formatEntryForPrompt } from "@/lib/knowledge-base";
 import { buildConversationStateBlock, detectHesitation, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
 import {
+  collectedItems,
   dropName,
   ensureLeadStep,
   ensureLeads,
   ensureWhatsapp,
   photoDeferred,
+  reasked,
   knownName,
   mustLead,
   nextLeadStep,
@@ -896,6 +898,12 @@ async function handleChat(body: Record<string, unknown>) {
   // They have just told us about their situation: reflect it back.
   const reflection = reflectionDue(turnsWithLatest);
   // Until the next step is stated, every reply ends on something they can answer.
+  const knownSoFar = {
+    name: Boolean(leadSoFar?.name),
+    contact: Boolean(leadSoFar?.contact_info) || hasContactDetails(turnsWithLatest),
+    photoSent: hasPhoto || turnsWithLatest.some((t) => t.role === "user" && t.content.includes("[Photo attached:")),
+  };
+  const collected = collectedItems(turnsWithLatest, knownSoFar);
   const leads = mustLead({
     step: leadStep,
     history: turnsWithLatest,
@@ -913,7 +921,8 @@ async function handleChat(body: Record<string, unknown>) {
     businessFacts,
     leadStep,
     reflection,
-    leads && leadStep === null
+    leads && leadStep === null,
+    collected
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -1139,6 +1148,8 @@ async function handleChat(body: Record<string, unknown>) {
       ...(reflection ? { reflection: reflects(reply, reflection) ? "reflected" : "not_reflected" } : {}),
       ...(ledOn ? { leadsOutcome: ledOn.outcome } : {}),
       ...(sentTo ? { whatsappOutcome: sentTo.outcome } : {}),
+      // Asked again although given: recorded, never rewritten.
+      ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,
       replyModel: experimentModel,

@@ -15,7 +15,7 @@
 // enough to hear about another service, which details matter for a
 // particular case.
 
-import { LEAD_LINE, leadStepLines, reflectionLines, type LeadStep } from "./lead-steps";
+import { collectedLines, LEAD_LINE, leadStepLines, reflectionLines, type LeadItem, type LeadStep } from "./lead-steps";
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
@@ -1002,7 +1002,9 @@ export function buildConversationStateBlock(
   /** What they just told us about their situation, to reflect back. */
   reflection: string | null = null,
   /** No step this turn, and the reply must still end on something they can answer. */
-  mustLead = false
+  mustLead = false,
+  /** What the visitor has already given: never asked again. */
+  collected: LeadItem[] = []
 ): string | null {
   const offers = extractPriorOffers(history);
   const impatience = signals
@@ -1195,6 +1197,7 @@ export function buildConversationStateBlock(
   if (reflection) lines.push(...reflectionLines(reflection));
   if (leadStep) lines.push(...leadStepLines(leadStep));
   else if (mustLead) lines.push("", LEAD_LINE);
+  lines.push(...collectedLines(collected));
 
   // Hesitation. Three outcomes, and which one applies is a fact rather
   // than a judgement call, so it is decided here and stated plainly.

@@ -152,6 +152,47 @@ export function visitorGoal(history: { role: string; content: string }[]): strin
   return null;
 }
 
+/**
+ * What the visitor has already given, never to be asked again. At turn 7
+ * of the production smoke run of 2026-12-15 the model bundled a "quote"
+ * request ("…leave your name and full WhatsApp number") after "Nice to
+ * meet you, Soso". Read from the conversation as well as the lead, like
+ * the steps.
+ */
+export function collectedItems(history: Turn[], known: LeadKnown): LeadItem[] {
+  const out: LeadItem[] = [];
+  if (known.name || knownName(history, null)) out.push("name");
+  if (known.contact || history.some((t) => t.role === "user" && hasNumber(t.content))) out.push("contact");
+  const timingAnswered = history.some((t, i) => {
+    if (t.role !== "assistant" || !ASKS.timing.test(t.content)) return false;
+    const answer = history.slice(i + 1).find((x) => x.role === "user")?.content ?? "";
+    return !!answer && !isAcknowledgement(answer) && !QUESTION.test(answer);
+  });
+  if (timingAnswered) out.push("timing");
+  if (known.photoSent) out.push("photo");
+  return out;
+}
+
+const COLLECTED_LABEL: Record<LeadItem, string> = {
+  name: "their name",
+  understand: "what they hope to achieve",
+  timing: "when they would like to come",
+  contact: "their phone/WhatsApp number",
+  photo: "a photo",
+};
+
+/** The state block's line: what they have given, never to ask again. */
+export function collectedLines(items: LeadItem[]): string[] {
+  if (items.length === 0) return [];
+  return ["", `Already given by the visitor, never ask for it again in any form (not even inside another request): ${items.map((i) => COLLECTED_LABEL[i]).join(", ")}.`];
+}
+
+/** The items this reply asks for again although they were given: a question sentence naming one. */
+export function reasked(reply: string, items: LeadItem[]): LeadItem[] {
+  const questions = withoutOwnLines(reply).match(/[^.!?。！？؟]*[?？؟]/g) ?? [];
+  return items.filter((item) => questions.some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q))));
+}
+
 /** The latest message, when it is the visitor telling us about their situation: reflect it back. */
 export function reflectionDue(history: { role: string; content: string }[]): string | null {
   const latest = [...history].reverse().find((t) => t.role === "user");
@@ -400,7 +441,7 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
   if (step.item === "wind_down") {
     return [
       "",
-      "Everything is collected and you have already told them the team will contact them. Let the conversation end naturally: reply briefly and warmly, answer anything they asked, and ask nothing new. No new topics, and do not say again that the team will contact them.",
+      "Everything is collected and you have already told them the team will contact them. Let the conversation end naturally: reply briefly and warmly, answer anything they asked, and ask nothing new. No new topics, and do not say again that the team will contact them. A short answer such as \"no\" is a normal answer: no apology, and do not end the conversation for them.",
     ];
   }
   if (step.item === "contact_check") {
@@ -715,10 +756,19 @@ export function windDownReply(reply: string, latestVisitorMessage: string): stri
   const noQuestions = isBriefAnswer(latestVisitorMessage) || isShortAnswer(latestVisitorMessage);
   const sentences = reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]*\s*/g) ?? [];
   return sentences
-    .filter((x) => !NEXT_STATED.test(x) && !(noQuestions && QUESTION.test(x)))
+    .filter((x) => !NEXT_STATED.test(x) && !(noQuestions && QUESTION.test(x)) && !(noQuestions && WIND_DOWN_MISREAD.test(x)))
     .join("")
     .trim();
 }
+
+/**
+ * In the wind-down, a short answer ("no") is an answer, not a
+ * misunderstanding: "Sorry, we may have misunderstood you. We'll leave it
+ * there for now." (production smoke run of 2026-12-15). Sentences that
+ * apologise or shut the conversation are removed, never rewritten; with
+ * nothing left, the warm line in their language.
+ */
+export const WIND_DOWN_MISREAD = /\bsorry\b|apologi[sz]e|misunderst|leave it (there|here)|عذر|آسف|نعتذر|سوء فهم|извин|прости|не так понял|抱歉|对不起|误会|özür|kusura|yanlış anla|perdón|lo siento|disculp|malentend|申し訳|すみません|誤解/i;
 
 /** The language of a fixed sentence for this visitor. */
 function languageFor(reply: string, visitorMessages: string[], chatLanguage?: string | null): FallbackLanguage | null {

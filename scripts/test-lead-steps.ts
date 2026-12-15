@@ -16,6 +16,8 @@ import {
   LEAD_STEP_SENTENCES,
   NEXT_STATED,
   NUMBER_CHECK,
+  collectedItems,
+  reasked,
   countNumber,
   ensureWhatsapp,
   photoDeferred,
@@ -335,6 +337,23 @@ const goalAnswered = [GREETING, V("Dental treatment"), A("What would you like to
 check("a real answer about their goal still gets its turn to be taken in", step(goalAnswered, { ...none, name: true }) === null, JSON.stringify(step(goalAnswered, { ...none, name: true })));
 check("the number is given once in the conversation, not once a turn", ensureWhatsapp("Are you missing all your teeth?", WA, { visitorMessages: ["ok"], previousReplies: [`That is okay.\n\n${OWN}`] }).outcome === "already_given");
 
+// ── The production smoke run of 2026-12-15, engaged case ────────────
+const quote = [GREETING, V("implants"), A("May we have your name?"), V("Soso"), A("Roughly when would you like to come?"), V("next month"), A("What's your WhatsApp number, with the country code?"), V("+44 7911 123456")];
+const known7 = collectedItems(quote, none);
+check("what was given is read from the conversation: name, number, timing", known7.join() === "name,contact,timing", known7.join());
+check("'leave your name and full WhatsApp number' asks again for both", reasked("For an accurate quote, could you attach a photo of your mouth here and leave your name and full WhatsApp number with country code?", known7).join() === "name,contact");
+check("asking to double-check the number is not a re-ask", reasked(LEAD_STEP_SENTENCES.en.contact_check, known7).length === 0);
+check("a statement naming them is not a re-ask", reasked("Thanks for your name and number.", known7).length === 0);
+check("our own WhatsApp line is not a re-ask", reasked(`Thanks.\n\n${WHATSAPP_SENTENCES.en.replace("{number}", WA)}`, known7).length === 0);
+check("timing is known only once answered", !collectedItems([GREETING, V("hi"), A("Roughly when would you like to come?"), V("ok")], none).includes("timing"));
+const knownBlock = buildConversationStateBlock(quote, [], null, undefined, undefined, undefined, [], null, null, false, known7) ?? "";
+check("the state block says never to ask for them again", /never ask for it again/.test(knownBlock) && /their name, their phone\/WhatsApp number, when they would like to come/.test(knownBlock));
+// "no" in the wind-down is an answer.
+check("'Sorry, we may have misunderstood you. We'll leave it there for now.' after 'no': nothing of it is kept", windDownReply("Sorry, we may have misunderstood you. We'll leave it there for now.", "no") === "");
+check("so the warm line replies", ensureLeadStep("Sorry, we may have misunderstood you. We'll leave it there for now.", { item: "wind_down", disengaging: true }, { visitorMessages: ["implants", "no"], previousReply: "Thank you." }).reply === LEAD_STEP_SENTENCES.en.wind_down);
+check("a warm reply is kept", windDownReply("No problem at all. Take care!", "no") === "No problem at all. Take care!");
+check("in Arabic too", windDownReply("عذراً على سوء الفهم. نتمنى لك يوماً طيباً.", "لا") === "نتمنى لك يوماً طيباً.");
+
 // ── Found in the 9-case run of 2026-12-04 ───────────────────────────
 check("a Chinese request for the number is not the next step stated", !statesNextStep("王伟，哪个号码最方便我们的团队联系您？请提供带国家代码的完整国际号码，因为团队可能从国外联系您。"));
 check("the Chinese next-step sentence is", statesNextStep(LEAD_STEP_SENTENCES.zh.next));
@@ -396,7 +415,8 @@ check("in Arabic too", !arStay.includes("duration"));
 // ── The route ───────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
-check("hands it to the state block, with the reflection and the lead rule", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null\n\s+\);/.test(route));
+check("hands it to the state block, with the reflection, the lead rule and what is known", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null,\n\s+collected\n\s+\);/.test(route));
+check("a re-ask is recorded on the turn, not rewritten", /reasked: reasked\(reply, collected\)/.test(route));
 check("every reply leads until the close, then the name rule, before the leak check", route.indexOf("ensureLeads(beforeLeads") > 0 && route.indexOf("dropName(") > route.indexOf("ensureLeads(beforeLeads") && route.indexOf("dropName(") < route.indexOf("containsInternalState(candidate"));
 check("what they did is on the turn's meta", /leadsOutcome: ledOn\.outcome/.test(route) && /nameDropped: true/.test(route));
 check("the route gives it after the lead step and before the lead rule", route.indexOf("ensureWhatsapp(led.reply") > route.indexOf("ensureLeadStep(") && route.indexOf("ensureWhatsapp(led.reply") < route.indexOf("ensureLeads(beforeLeads") && /tenant\.settings\.contact\?\.whatsapp/.test(route));
