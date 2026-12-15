@@ -56,7 +56,8 @@ businesses**: nothing industry-specific in code, prompts or data.
 
 ## Working with the owner
 
-The owner (Islam) writes in Arabic (Levantine). Reply in Arabic, plain
-and step by step. Before running anything that costs money or changes
+Always write in English: replies, reports, commit messages, everything.
+The owner (Islam) may write in Arabic; still answer in English. Explain
+plainly and step by step. Before running anything that costs money or changes
 production, say what it does and why, then wait for a yes. Keep reports
 short: what changed, what was measured, what it cost, what is next.
