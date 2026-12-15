@@ -293,6 +293,8 @@ check("the name, from the lead or from the answer to the ask", knownName(SOSO, n
 const prevTwo = ["Nice to meet you, Soso. What are you hoping for?", "You want to eat comfortably again, Soso."];
 check("5. not in a reply when one of the two before used it", dropName("Next month gives us a timeframe to work with, Soso. How many teeth are you missing?", "soso", prevTwo).reply === "Next month gives us a timeframe to work with. How many teeth are you missing?");
 check("at the start of a sentence, the next word is capitalised", dropName("Thank you. Soso, could you share a photo?", "Soso", prevTwo).reply === "Thank you. Could you share a photo?");
+// The local run of 2026-12-15: "That's okay, David; we understand…" right after "That sounds hard, David".
+check("a semicolon after the name", dropName("That’s okay, David; we understand you don’t have a photo.", "David", ["That sounds hard, David, especially…"]).reply === "That’s okay; we understand you don’t have a photo.");
 check("an em dash after the name", dropName("You’re right, Soso—you already said next month.", "Soso", prevTwo).reply === "You’re right—you already said next month.");
 check("Arabic: 'يا خالد'", dropName("شكراً يا خالد. هل لديك صورة؟", "خالد", ["أهلاً يا خالد"]).reply === "شكراً. هل لديك صورة؟");
 check("Chinese: '王伟，'", dropName("王伟，您大概什么时候过来？", "王伟", ["好的，王伟。"]).reply === "您大概什么时候过来？");
