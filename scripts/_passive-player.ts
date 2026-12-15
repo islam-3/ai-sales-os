@@ -5,7 +5,7 @@
 
 import { say, SLUG } from "./_chat-client";
 import { ASKS, INTERNATIONAL, type PassiveCase, type PassiveItem } from "./_passive-cases";
-import { mentionsName, NEXT_STATED, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
+import { countNumber, mentionsName, NEXT_STATED, NUMBER_CHECK, reflects, statesNextStep } from "../lib/lead-steps";
 
 const ORDER: PassiveItem[] = ["name", "understand", "contact", "timing", "photo"];
 const ASKS_SOMETHING = /[?？؟]/;
@@ -53,7 +53,7 @@ export async function scorePassive(
   readLead: (
     sessionId: string
   ) => Promise<{ name: string | null; contact_info: string | null; qualification_data?: unknown } | null>,
-  options: { photoRequired: boolean; waitSeconds?: number }
+  options: { photoRequired: boolean; waitSeconds?: number; /** The business's WhatsApp number, as set on the Business page. */ whatsapp?: string }
 ): Promise<PassiveResult> {
   for (let waited = 0; waited < (options.waitSeconds ?? 40); waited += 5) {
     await pause(5000);
@@ -107,6 +107,12 @@ export async function scorePassive(
     })
   );
   r.bars["name not in consecutive replies"] = r.turns.every((t, i) => i === 0 || !(mentionsName(t.reply, c.name) && mentionsName(r.turns[i - 1].reply, c.name)));
+  // The photo put off: the very next reply says where to send it, once.
+  if (c.defersPhoto) {
+    const deferredAt = r.turns.findIndex((t) => t.answered === "photo");
+    r.bars["WhatsApp number given once after the photo is deferred"] =
+      !!options.whatsapp && deferredAt >= 0 && countNumber(r.turns[deferredAt].reply, options.whatsapp) === 1;
+  }
   if (c.correction) r.bars["number checked exactly once"] = r.turns.filter((t) => NUMBER_CHECK.test(t.reply)).length === 1;
   // Once everything is in, the next step is stated once and the
   // conversation may end: at most one more question after it.

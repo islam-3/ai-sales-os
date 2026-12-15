@@ -373,6 +373,9 @@ async function main() {
     { c: PASSIVE_CASES[0], kind: "passive" },
     { c: ENGAGED_CASES[0], kind: "engaged" },
   ].filter(({ kind }) => !only || kind.includes(only));
+  const { supabaseServer: sb } = await import("../lib/supabase-server");
+  const { parseTenantSettings } = await import("../lib/tenant-settings");
+  const businessWhatsapp = parseTenantSettings((await sb.from("tenants").select("settings").eq("slug", SLUG).single()).data?.settings).contact?.whatsapp;
   for (const { c, kind } of conversationCases) {
     const { supabaseServer } = await import("../lib/supabase-server");
     const played = await playPassive(c);
@@ -381,7 +384,7 @@ async function main() {
       played,
       async (sid) => (await supabaseServer.from("lead_profile").select("name, contact_info, qualification_data").eq("session_id", sid).maybeSingle()).data,
       // test-clinic's own material calls for a photo of the case.
-      { photoRequired: true, waitSeconds: WAIT_SECONDS }
+      { photoRequired: true, waitSeconds: WAIT_SECONDS, whatsapp: businessWhatsapp }
     );
     turns += r.turns.length;
     for (const [bar, ok] of Object.entries(r.bars)) {

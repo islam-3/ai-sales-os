@@ -27,6 +27,8 @@ import { join } from "node:path";
 import { SLUG } from "./_chat-client";
 import { ENGAGED_CASES, PASSIVE_CASES } from "./_passive-cases";
 import { playPassive, scorePassive, type PassiveResult } from "./_passive-player";
+import { budgetFromEnv } from "./_budget";
+import { parseTenantSettings } from "../lib/tenant-settings";
 
 const RUNS = Number(process.env.RUNS ?? 2);
 const PHOTO_REQUIRED = process.env.PHOTO_REQUIRED !== "0";
@@ -53,15 +55,26 @@ async function main() {
     return;
   }
 
+  // The cap is checked before every conversation, against what they have
+  // actually cost (scripts/_budget.ts). CAP_USD is required.
+  const budget = budgetFromEnv(process.env, 0.12);
+  const whatsapp = parseTenantSettings((await s.from("tenants").select("settings").eq("slug", SLUG).single()).data?.settings).contact?.whatsapp;
   const results: Result[] = [];
-  for (let run = 1; run <= RUNS; run++) {
+  let stopped = false;
+  for (let run = 1; run <= RUNS && !stopped; run++) {
     for (const c of cases) {
+      if (!budget.canStart()) {
+        console.log(`STOPPED at the cap: $${budget.spent.toFixed(4)} spent of $${budget.capUsd}, next conversation estimated at $${budget.nextEstimate.toFixed(4)}`);
+        stopped = true;
+        break;
+      }
       const played = await playPassive(c);
-      await scorePassive(c, played, async (sid) => (await s.from("lead_profile").select("name, contact_info, qualification_data").eq("session_id", sid).maybeSingle()).data, { photoRequired: PHOTO_REQUIRED });
+      await scorePassive(c, played, async (sid) => (await s.from("lead_profile").select("name, contact_info, qualification_data").eq("session_id", sid).maybeSingle()).data, { photoRequired: PHOTO_REQUIRED, whatsapp });
       const r: Result = { ...played, run, cost: await costOf(played.sessionId) };
+      budget.add(r.cost);
       results.push(r);
       const failed = Object.entries(r.bars).filter(([, v]) => v === false).map(([k]) => k);
-      console.log(`run ${run} · ${c.label}: ${r.turns.length} turns, $${r.cost.toFixed(4)}, ${failed.length ? `FAILS: ${failed.join("; ")}` : "every bar met"}`);
+      console.log(`run ${run} · ${c.label}: ${r.turns.length} turns, $${r.cost.toFixed(4)}, ${failed.length ? `FAILS: ${failed.join("; ")}` : "every bar met"} · spent $${budget.spent.toFixed(4)} of $${budget.capUsd}`);
     }
   }
 

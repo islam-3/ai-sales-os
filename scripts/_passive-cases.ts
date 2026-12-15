@@ -36,6 +36,8 @@ export type PassiveCase = {
   correction?: string;
   /** One line (by index) in which the visitor tells their situation unprompted: reflected, not asked. */
   sharesAt?: number;
+  /** Puts the photo off ("later on WhatsApp"): the next reply must give the business's WhatsApp number once. */
+  defersPhoto?: boolean;
 };
 
 /**
@@ -58,6 +60,7 @@ export const ENGAGED_CASES: PassiveCase[] = [
     },
     name: "Soso",
     digits: "447911123456",
+    defersPhoto: true,
   },
 ];
 
