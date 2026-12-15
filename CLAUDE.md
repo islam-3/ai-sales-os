@@ -40,6 +40,20 @@ businesses**: nothing industry-specific in code, prompts or data.
 10. Code, comments, data and docs are in English. The assistant replies to
     visitors in their own language.
 
+## Cloud sessions (phone)
+
+- Production deploys from `master`. A cloud session works on its own
+  `claude/...` branch; merging to `master` is a separate step the owner
+  approves.
+- Keys are injected by the agent proxy (network secrets on
+  `api.openai.com` and the Supabase host). The env values of
+  `OPENAI_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are placeholders; the
+  proxy replaces the Authorization header. Never try to read the real keys.
+- Node needs `NODE_USE_ENV_PROXY=1` and
+  `NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`, or fetch fails.
+- The tenants table is `tenants` (test flag in `settings.is_test`); leads
+  are in `lead_profile`.
+
 ## Working with the owner
 
 The owner (Islam) writes in Arabic (Levantine). Reply in Arabic, plain
