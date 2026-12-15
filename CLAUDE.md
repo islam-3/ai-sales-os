@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+Standing instructions for any Claude session working in this repository,
+local or cloud. README.md is the durable reference; docs/HANDOFF.md is
+what is live and what is open. Read both before changing behaviour.
+
+## The product
+
+Naroxe: a multi-tenant AI sales assistant. It holds a business's
+first-stage sales chat, collects lead details and hands qualified leads
+to the sales team. The first customers are clinics, but **it is for all
+businesses**: nothing industry-specific in code, prompts or data.
+
+## Rules (no exceptions)
+
+1. **Test tenants only.** Scripts talk only to `test-clinic` or
+   `test-realty` (is_test). `prof-clinic` is a real customer: read-only,
+   for diagnosis only.
+2. **No paid model call without an explicit yes.** Before any script or
+   check that calls OpenAI, state the number of calls and the estimated
+   cost and wait for the owner to approve. Running out of credit takes
+   production chat down.
+3. **Any change to lead-step / conversation-flow logic** gets a local run
+   of both the passive and engaged cases (`scripts/measure-passive-visitor.ts`,
+   ~$0.17) before pushing, even for small fixes. Production pushes trigger
+   the CI smoke test (~$0.46); docs-only pushes do not need a run.
+4. **Code over prompt wording.** Behaviour is enforced by the per-turn
+   state block and post-reply checks, not by rewording prompts. Measure,
+   don't reason; put the receipt in `docs/` under a matching name.
+5. **OpenAI is the only provider.** No Anthropic or other provider, no
+   cross-provider fallback. Every model call records its usage/cost.
+6. **A feature that adds a model call** states what it adds to the
+   per-conversation cost in README.md before it is approved.
+7. **Commit before any `git checkout` / `reset` / other destructive git
+   command.**
+8. **Secrets:** never print key values, never commit them, never edit
+   `.env.local`. In cloud sessions keys come from the environment's
+   network secrets.
+9. **Fix small errors without changing what works.** Keep diffs narrow.
+10. Code, comments, data and docs are in English. The assistant replies to
+    visitors in their own language.
+
+## Working with the owner
+
+The owner (Islam) writes in Arabic (Levantine). Reply in Arabic, plain
+and step by step. Before running anything that costs money or changes
+production, say what it does and why, then wait for a yes. Keep reports
+short: what changed, what was measured, what it cost, what is next.
