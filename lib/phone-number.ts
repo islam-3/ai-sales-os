@@ -44,8 +44,21 @@ export function normaliseDigits(text: string): string {
   return out;
 }
 
+/**
+ * The visitor's words without the photo marker the chat route stores for
+ * a photo ("[Photo attached: <tenant>/<session>/<Date.now()>-<name>]").
+ * Its 13-digit timestamp reads as a phone number to every number check
+ * (production, test-clinic 2026-12-16): a photo became the "latest
+ * number", or counted as the contact given. Every number check reads the
+ * text through this first.
+ */
+export function withoutPhotoMarker(text: string): string {
+  return text.replace(/\[Photo attached:[^\]]*\]/g, " ");
+}
+
 /** The longest run of digits, ignoring the spaces and dashes inside it. */
 function longestNumber(text: string): { run: string; index: number } | null {
+  text = withoutPhotoMarker(text);
   const matches = Array.from(normaliseDigits(text).matchAll(/[\d][\d\s().\-]*/g));
   let best: { run: string; index: number } | null = null;
   for (const m of matches) {
@@ -106,7 +119,7 @@ export function needsCountryCode(contactInfo: string | null | undefined): boolea
  * a leading "00" read as "+", separators dropped. Seven digits or more.
  */
 export function phoneCandidates(text: string): string[] {
-  const found = normaliseDigits(text).match(/(?:\+\s*)?\d[\d\s().-]{5,}\d/g) ?? [];
+  const found = normaliseDigits(withoutPhotoMarker(text)).match(/(?:\+\s*)?\d[\d\s().-]{5,}\d/g) ?? [];
   return found
     .map((m) => m.replace(/[\s().-]/g, ""))
     .map((c) => (c.startsWith("00") ? `+${c.slice(2)}` : c))

@@ -34,7 +34,7 @@
 
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
 import { detectScript } from "./visitor-language";
-import { hasValidPhone, normaliseDigits } from "./phone-number";
+import { hasValidPhone, normaliseDigits, withoutPhotoMarker } from "./phone-number";
 
 export type LeadItem = "name" | "understand" | "timing" | "contact" | "photo";
 export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "understand", "timing", "contact", "photo"];
@@ -91,7 +91,7 @@ export function isBriefAnswer(message: string): boolean {
 
 /** A phone number written by the visitor: seven digits or more, in any script. */
 const PHONE = /\+?\d[\d\s().-]{5,}\d/;
-const hasNumber = (text: string) => PHONE.test(normaliseDigits(text));
+const hasNumber = (text: string) => PHONE.test(normaliseDigits(withoutPhotoMarker(text)));
 
 const WORDS_TO_SHARE = 10;
 const CJK_CHARS_TO_SHARE = 16;
@@ -191,6 +191,26 @@ export function collectedLines(items: LeadItem[]): string[] {
 export function reasked(reply: string, items: LeadItem[]): LeadItem[] {
   const questions = withoutOwnLines(reply).match(/[^.!?。！？؟]*[?？؟]/g) ?? [];
   return items.filter((item) => questions.some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q))));
+}
+
+/**
+ * The reply without a question that asks for the timing again, when the
+ * visitor already answered it ("Whenever you want", "flexible"). Until
+ * now reasked() only recorded: on test-clinic, 2026-12-16, "Which month
+ * would you be able to come to Istanbul for the first visit?" went out
+ * with meta.reasked = ["timing"] and nothing acted on it. Timing only:
+ * its phrases name nothing but the question, where "contact" and "photo"
+ * also appear in statements. A reply that was only that question is kept
+ * as it is, never served empty.
+ */
+export function withoutReaskedTiming(reply: string, collected: LeadItem[]): string {
+  if (!collected.includes("timing")) return reply;
+  const kept = reply
+    .replace(/[^.!?。！？؟\n]*[?？؟]/g, (q) => (ASKS.timing.test(q) ? "" : q))
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return kept && hasWords(kept) ? kept : reply;
 }
 
 /** The latest message, when it is the visitor telling us about their situation: reflect it back. */
@@ -355,7 +375,7 @@ export function nextLeadStep(input: {
   // What the conversation itself shows, not only the saved lead: the
   // extraction saves a name a turn late, and the name was asked again
   // right after "David" (2026-11-29, 3 of 14 conversations).
-  const numbers = history.filter((t) => t.role === "user" && hasNumber(t.content)).map((t) => t.content);
+  const numbers = history.filter((t) => t.role === "user" && hasNumber(t.content)).map((t) => withoutPhotoMarker(t.content));
   const contactGiven = known.contact || numbers.length > 0;
   // The latest number they wrote cannot be real for its country (or has
   // no country code to judge it by): asked once to double-check, never
