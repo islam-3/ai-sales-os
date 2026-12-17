@@ -213,6 +213,79 @@ export function withoutReaskedTiming(reply: string, collected: LeadItem[]): stri
   return kept && hasWords(kept) ? kept : reply;
 }
 
+// ── A question the visitor already answered, asked again ────────────
+//
+// The engaged run of 2026-12-15 (docs/passive-visitor-2026-12-15.md,
+// replies 8 and 10): "How many days would you be able to stay in Istanbul
+// on each visit?", answered "ok", then "…How many days could you stay in
+// Istanbul on each visit?" two replies later. Not a lead item, so
+// reasked() cannot see it. Compared by the words that carry the question,
+// not by the exact sentence: the model rephrases ("would you be able to"
+// -> "could you").
+
+/** Words of four letters or more that frame a question and are not what it asks about. English; other languages are compared whole, which only makes a match harder. */
+const FRAME_WORDS = new Set([
+  "would", "could", "should", "might", "able", "like", "know", "more", "about", "what", "whether", "please", "share", "tell", "with",
+  "have", "your", "that", "this", "from", "also", "just", "there", "them", "were", "been", "does", "need", "want", "much", "some", "other",
+]);
+
+const SUBJECT_WORD = new RegExp("\\p{L}{4,}", "gu");
+
+/** The words (or, for Chinese and Japanese, character pairs) that say what a question is about. */
+function questionSignature(question: string): Set<string> {
+  const text = question.toLowerCase();
+  if (CJK.test(text)) {
+    const chars = text.replace(/[^一-鿿぀-ヿ]/g, "");
+    return new Set(Array.from({ length: Math.max(0, chars.length - 1) }, (_, i) => chars.slice(i, i + 2)));
+  }
+  return new Set((text.match(SUBJECT_WORD) ?? []).filter((w) => !FRAME_WORDS.has(w)));
+}
+
+/** The same question, closely: the same words, or the same subject words (at least three, three quarters alike). */
+function sameQuestion(a: string, b: string): boolean {
+  if (sameWords(a, b) && a.trim().split(/\s+/).length >= 2) return true;
+  const x = questionSignature(a);
+  const y = questionSignature(b);
+  if (x.size < 3 || y.size < 3) return false;
+  const shared = Array.from(x).filter((w) => y.has(w)).length;
+  return shared / (x.size + y.size - shared) >= 0.75;
+}
+
+const QUESTION_SENTENCE = /[^.!?。！？؟\n]*[?？؟]/g;
+
+/**
+ * The reply without a question the assistant already asked and the
+ * visitor already replied to (anything but a question back: "ok" counts,
+ * the question was put and they moved on). The question of the step this
+ * turn is asking for, and the number double-check, are never dropped.
+ * Never serves an empty reply: one that was only the repeat is kept, as
+ * with the timing re-ask. What is dropped is returned, to be recorded.
+ */
+export function withoutRepeatedQuestion(reply: string, history: Turn[], step: LeadStep): { reply: string; dropped: string[] } {
+  const answered: string[] = [];
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].role !== "assistant") continue;
+    const answer = history.slice(i + 1).find((t) => t.role === "user")?.content;
+    if (answer === undefined || QUESTION.test(answer)) continue;
+    answered.push(...(withoutOwnLines(history[i].content).match(QUESTION_SENTENCE) ?? []).map((q) => q.trim()));
+  }
+  if (answered.length === 0) return { reply, dropped: [] };
+  const stepItem = step && step.item in ASKS ? ASKS[step.item as LeadItem] : null;
+  const dropped: string[] = [];
+  const kept = reply
+    .replace(QUESTION_SENTENCE, (q) => {
+      const t = q.trim();
+      if (NUMBER_CHECK.test(t) || stepItem?.test(t)) return q;
+      if (!answered.some((earlier) => sameQuestion(t, earlier))) return q;
+      dropped.push(t);
+      return "";
+    })
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return kept && hasWords(kept) ? { reply: kept, dropped } : { reply, dropped: [] };
+}
+
 /** The latest message, when it is the visitor telling us about their situation: reflect it back. */
 export function reflectionDue(history: { role: string; content: string }[]): string | null {
   const latest = [...history].reverse().find((t) => t.role === "user");
