@@ -3,7 +3,9 @@
 // Until now: always the tenant's chat_language, so an English visitor on a
 // tenant set to Arabic was greeted in Arabic (test-clinic, 2026-12-16).
 // Now: the visitor's browser language (Accept-Language) when a greeting
-// exists for it, else chat_language as before. For every tenant.
+// exists for it; else English when the tenant has one (saved or built in);
+// else chat_language. With no Accept-Language at all: chat_language, as
+// before. For every tenant.
 //
 // A greeting "exists" for a language when
 //   - the owner saved and approved one in it (settings.chat_intro.greetings),
@@ -56,10 +58,16 @@ export function greetingExistsIn(code: string, settings: TenantSettings): boolea
  * so they follow together.
  */
 export function settingsForVisitor(settings: TenantSettings, acceptLanguage: string | null | undefined): TenantSettings {
-  for (const code of acceptedLanguages(acceptLanguage)) {
-    if (greetingExistsIn(code, settings)) {
-      return resolveLanguageCode(settings.chat_language ?? "") === code ? settings : { ...settings, chat_language: languageName(code) };
-    }
+  const accepted = acceptedLanguages(acceptLanguage);
+  const use = (code: string) =>
+    resolveLanguageCode(settings.chat_language ?? "") === code ? settings : { ...settings, chat_language: languageName(code) };
+  for (const code of accepted) {
+    if (greetingExistsIn(code, settings)) return use(code);
   }
+  // The browser named languages and none has a greeting (a French browser
+  // on an Arabic tenant): English, when the tenant has one, rather than
+  // the tenant's language, which the visitor did not ask for. Nothing in
+  // the header at all: chat_language, as before.
+  if (accepted.length > 0 && greetingExistsIn(SOURCE_LANGUAGE_CODE, settings)) return use(SOURCE_LANGUAGE_CODE);
   return settings;
 }
