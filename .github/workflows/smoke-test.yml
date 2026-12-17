@@ -45,6 +45,13 @@ jobs:
 
       # ── Does this deployment change anything production SERVES? ────
       #
+      # (Cost, measured from usage_events on 2026-12-17: the run is eight
+      # conversations since the passive and engaged cases joined the six
+      # of seven turns, all on OpenAI. Four runs from 2026-12-15 to
+      # 2026-12-17 cost $0.42-0.54, usually ~$0.47; the six baseline
+      # conversations alone are ~$0.17-0.18. The figures below are the
+      # October ones, on Anthropic.)
+      #
       # Six conversations of seven turns is ~$0.49 of Anthropic, and it
       # ran 14 times in the fortnight to 2026-10-19 for $6.80 — 77% of
       # everything test-clinic spent (scripts/report-smoke-cost.ts). One
@@ -110,7 +117,7 @@ jobs:
             echo "::notice title=Smoke test running::This deployment changes what production serves."
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Smoke test skipped::Nothing under app/ lib/ components/ public/ supabase/ changed since $previous, so there is nothing a conversation could find. Saved ~\$0.49."
+            echo "::notice title=Smoke test skipped::Nothing under app/ lib/ components/ public/ supabase/ changed since $previous, so there is nothing a conversation could find. Saved ~\$0.47."
           fi
 
       # 24, matching the machine this suite is verified on.
