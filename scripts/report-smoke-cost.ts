@@ -13,7 +13,11 @@
 // conversations of SEVEN turns, one per failure class, started back to
 // back — so a cluster of six sessions whose first events fall inside a
 // few minutes of each other, carrying around 42 replies, is a smoke
-// run and very little else is.
+// run and very little else is. The passive and the engaged visitor the
+// same CI run plays after them are counted into it too, by time: the
+// whole run window (scripts/_smoke-runs.ts), which is what the run cost.
+// Until 2026-12-17 only the six were counted, and the report said $0.27
+// for a run that cost $0.47.
 //
 // That is inference, not a label, so every cluster is printed with its
 // shape and anything ambiguous is listed separately rather than
@@ -23,17 +27,10 @@
 import { execFileSync } from "node:child_process";
 import { supabaseServer } from "../lib/supabase-server";
 import { TEST_TENANT_SLUG } from "../lib/test-tenant";
+import { findRuns, SMOKE_REPLIES, SMOKE_SESSIONS, type Run, type Session } from "./_smoke-runs";
 
 const DAYS = Number(process.env.DAYS ?? 14);
 const SLUG = process.env.SLUG ?? TEST_TENANT_SLUG;
-
-/** Two sessions starting this far apart belong to the same run. */
-const RUN_WINDOW_MS = 5 * 60 * 1000;
-
-/** scripts/smoke-test.ts: six conversations, seven turns each. */
-const SMOKE_SESSIONS = 6;
-const SMOKE_TURNS = 7;
-const SMOKE_REPLIES = SMOKE_SESSIONS * SMOKE_TURNS;
 
 type Event = {
   session_id: string;
@@ -41,9 +38,6 @@ type Event = {
   cost_usd: string | number;
   created_at: string;
 };
-
-type Session = { id: string; start: number; replies: number; cost: number; calls: number };
-type Run = { sessions: Session[]; start: number; replies: number; cost: number; calls: number };
 
 const usd = (n: number) => `$${n.toFixed(4)}`;
 
@@ -106,8 +100,9 @@ async function main() {
   const bySession = new Map<string, Session>();
   for (const e of events) {
     const at = new Date(e.created_at).getTime();
-    const s = bySession.get(e.session_id) ?? { id: e.session_id, start: at, replies: 0, cost: 0, calls: 0 };
+    const s = bySession.get(e.session_id) ?? { id: e.session_id, start: at, end: at, replies: 0, cost: 0, calls: 0 };
     s.start = Math.min(s.start, at);
+    s.end = Math.max(s.end, at);
     s.cost += Number(e.cost_usd);
     s.calls += 1;
     if (e.call_type === "chat_reply") s.replies += 1;
@@ -116,52 +111,21 @@ async function main() {
 
   // ── Runs ──────────────────────────────────────────────────────────
   //
-  // Clustered on SHAPE first, then time. Clustering on time alone put a
-  // real smoke run in the "everything else" pile on 2026-10-17, because
-  // a live check happened to be running in the same twenty minutes and
-  // glued the two together. A smoke conversation is always seven turns;
-  // anything else in the window is somebody's measurement.
+  // The shape-then-time clustering and the run window live in
+  // scripts/_smoke-runs.ts, which is tested offline.
   const sessions = Array.from(bySession.values()).sort((a, b) => a.start - b.start);
-  const candidates = sessions.filter((s) => s.replies >= SMOKE_TURNS - 1 && s.replies <= SMOKE_TURNS + 1);
-  //
-  // Cut on the gap between CONSECUTIVE sessions, and close a run once it
-  // is full. Measuring the window from the run's first session instead
-  // swallowed a second run that started nine minutes after the first on
-  // 2026-10-11, reporting twelve sessions and one run where there were
-  // two of six — which undercounts the runs and overstates the cost of
-  // each.
-  const runs: Run[] = [];
-  for (const s of candidates) {
-    const last = runs[runs.length - 1];
-    const previous = last?.sessions[last.sessions.length - 1];
-    const joins =
-      last && previous && last.sessions.length < SMOKE_SESSIONS && s.start - previous.start <= RUN_WINDOW_MS;
-    if (joins) {
-      last.sessions.push(s);
-      last.replies += s.replies;
-      last.cost += s.cost;
-      last.calls += s.calls;
-    } else {
-      runs.push({ sessions: [s], start: s.start, replies: s.replies, cost: s.cost, calls: s.calls });
-    }
-  }
-
-  const looksLikeSmoke = (r: Run) =>
-    r.sessions.length === SMOKE_SESSIONS && r.replies >= SMOKE_REPLIES - 6 && r.replies <= SMOKE_REPLIES + 6;
-
-  const smoke = runs.filter(looksLikeSmoke);
-  const other = runs.filter((r) => !looksLikeSmoke(r));
+  const { smoke, other } = findRuns(sessions);
 
   const commits = commitTimes(DAYS);
   const afterACommit = (r: Run) =>
     commits.some((c) => r.start >= c && r.start - c <= DEPLOY_LAG_MS);
 
-  console.log(`SMOKE RUNS — ${SMOKE_SESSIONS} sessions, ~${SMOKE_REPLIES} replies\n`);
+  console.log(`SMOKE RUNS — ${SMOKE_SESSIONS} core sessions, ~${SMOKE_REPLIES} replies, plus the visitors that followed in the same run window\n`);
   console.log(`  when                 sess  replies  calls     cost   after a commit?`);
   for (const r of smoke) {
     console.log(
       `  ${new Date(r.start).toISOString().replace("T", " ").slice(0, 16)}` +
-        `   ${String(r.sessions.length).padStart(2)}` +
+        `   ${`${r.sessions.length}+${r.extra.length}`.padStart(4)}` +
         `   ${String(r.replies).padStart(6)}` +
         `   ${String(r.calls).padStart(5)}` +
         `  ${usd(r.cost).padStart(9)}` +
@@ -172,7 +136,7 @@ async function main() {
   const total = smoke.reduce((n, r) => n + r.cost, 0);
   const deployed = smoke.filter(afterACommit);
   const deployedTotal = deployed.reduce((n, r) => n + r.cost, 0);
-  console.log(`\n  ${smoke.length} runs of this shape, ${usd(total)}`);
+  console.log(`\n  ${smoke.length} runs of this shape (core + followers), ${usd(total)}`);
   console.log(
     `  ${deployed.length} of them start within ${DEPLOY_LAG_MS / 60000} min of a commit: ` +
       `${usd(deployedTotal)}, ${usd(deployed.length ? deployedTotal / deployed.length : 0)} per run`

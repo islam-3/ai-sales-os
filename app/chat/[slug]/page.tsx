@@ -1,10 +1,12 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import type { Viewport } from "next";
 import { Instrument_Sans } from "next/font/google";
 import { resolveTenantBySlug, TenantStoreUnavailable, type ResolvedTenant } from "@/lib/resolve-tenant";
 import { supabaseServer } from "@/lib/supabase-server";
 import { ChatClient } from "@/components/chat/ChatClient";
 import { buildChatIntro } from "@/lib/chat-intro";
+import { settingsForVisitor } from "@/lib/greeting-language";
 import { isRtlText, storedGreetingFor } from "@/lib/chat-intro-i18n";
 import { unstable_noStore as noStore } from "next/cache";
 import { buildChatPalette, CHAT_SURFACE, monogram, type ChatTheme } from "@/lib/branding";
@@ -179,11 +181,16 @@ export default async function ChatPage({ params }: { params: { slug: string } })
   // Computed on the server so the greeting and chips are in the very first
   // HTML payload — the visitor sees a warm opening immediately, with no
   // loading state and no AI call.
+  //
+  // In the visitor's browser language when a greeting exists for it (the
+  // owner's saved one or a built-in one), else the tenant's chat_language.
+  // The chips come from the same settings, so they follow it.
+  const settings = settingsForVisitor(tenant.settings, headers().get("accept-language"));
   const intro = buildChatIntro({
     businessName: tenant.businessName,
     industry: tenant.industry,
     description: tenant.description,
-    settings: tenant.settings,
+    settings,
     categories,
   });
 
@@ -195,10 +202,10 @@ export default async function ChatPage({ params }: { params: { slug: string } })
   // local server and a side-by-side diff — when one request should have
   // answered it. Nothing secret: the greeting itself is public, and this
   // only says which bucket it came out of.
-  const greetingLanguage = tenant.settings.chat_language ?? "default";
+  const greetingLanguage = settings.chat_language ?? "default";
   const greetingSource = storedGreetingFor(
-    tenant.settings.chat_intro?.greetings,
-    tenant.settings.chat_language
+    settings.chat_intro?.greetings,
+    settings.chat_language
   )
     ? "owner"
     : "built-in";

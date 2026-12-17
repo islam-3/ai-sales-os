@@ -18,6 +18,7 @@ import {
   photoDeferred,
   reasked,
   withoutReaskedTiming,
+  withoutRepeatedQuestion,
   knownName,
   mustLead,
   nextLeadStep,
@@ -1014,8 +1015,13 @@ async function handleChat(body: Record<string, unknown>) {
   const fallback = safeFallbackFor(visitorSoFar, tenant.settings.chat_language);
 
   const singleQuestion = cleaned === null ? null : enforceSingleQuestion(stripMarkup(cleaned));
-  // A question for something they already gave is dropped (timing only).
-  const shaped = singleQuestion === null ? null : withoutReaskedTiming(singleQuestion, collected);
+  // A question for something they already gave is dropped (timing only),
+  // and so is a question the assistant already asked and they replied to.
+  // What is left still ends on a next step: ensureLeadStep and ensureLeads
+  // follow, as for any reply with no question.
+  const timingKept = singleQuestion === null ? null : withoutReaskedTiming(singleQuestion, collected);
+  const repeats = timingKept === null ? null : withoutRepeatedQuestion(timingKept, turnsWithLatest, leadStep);
+  const shaped = repeats === null ? null : repeats.reply;
 
   // The price step, if the reply to a price question left it out. Our own
   // fixed sentence, so it is added before the leak check below rather
@@ -1153,7 +1159,8 @@ async function handleChat(body: Record<string, unknown>) {
       ...(sentTo ? { whatsappOutcome: sentTo.outcome } : {}),
       // Asked again although given: recorded. The timing question is
       // dropped from the reply first (withoutReaskedTiming), and noted.
-      ...(shaped !== singleQuestion ? { timingReaskDropped: true } : {}),
+      ...(timingKept !== singleQuestion ? { timingReaskDropped: true } : {}),
+      ...(repeats && repeats.dropped.length ? { repeatedQuestionDropped: repeats.dropped } : {}),
       ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,
