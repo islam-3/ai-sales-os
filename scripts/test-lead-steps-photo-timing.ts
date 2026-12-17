@@ -14,8 +14,13 @@
 //     the number asked "Which month would you be able to come…?" anyway.
 //     reasked() flagged it (meta.reasked = ["timing"]) but only recorded it.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   collectedItems,
+  ensureLeads,
+  ensureLeadStep,
+  mustLead,
   nextLeadStep,
   reasked,
   withoutReaskedTiming,
@@ -112,6 +117,34 @@ check("a reply that is only the timing question is not served empty", withoutRea
 check("a timing question is kept while timing is not collected", withoutReaskedTiming(REASK, []) === REASK);
 check("other questions in the reply are kept", withoutReaskedTiming("Thank you.\n\nWhich month suits you?\n\nDo you have any allergies?", collected).includes("allergies"));
 check("a statement is kept", withoutReaskedTiming("Timing is flexible, noted. Thank you.", collected) === "Timing is flexible, noted. Thank you.");
+
+// ── After the drop, the reply still ends on a next step ─────────────
+// The route's order: drop the re-asked timing, ensureLeadStep (none this
+// turn), then ensureLeads (the must-lead fallback).
+console.log("After the drop");
+const visitorOf = (h: T[]) => h.filter((t) => t.role === "user").map((t) => t.content);
+const previousOf = (h: T[]) => h.filter((t) => t.role === "assistant").map((t) => t.content);
+const servedAfterDrop = (history: T[], reply: string, chatLanguage?: string) => {
+  const col = collectedItems(history, known(history));
+  const step = stepAt(history);
+  const dropped = withoutReaskedTiming(reply, col);
+  const led = ensureLeadStep(dropped, step, { visitorMessages: visitorOf(history), chatLanguage });
+  const leads = mustLead({ step, history, hesitationRepeated: false, impatient: false, priceStepDue: false });
+  const final = leads ? ensureLeads(led.reply, { visitorMessages: visitorOf(history), chatLanguage, previousReplies: previousOf(history) }).reply : led.reply;
+  return { dropped, leads, final };
+};
+const naro = servedAfterDrop(toNumber, REASK);
+check("Naro: this turn must lead", naro.leads === true);
+check("Naro: 'Thank you.' alone is what the drop leaves", naro.dropped === "Thank you.", JSON.stringify(naro.dropped));
+check("Naro: the served reply keeps 'Thank you.' and ends on a question", /^Thank you\./.test(naro.final) && /[?？؟]\s*$/.test(naro.final), JSON.stringify(naro.final));
+check("Naro: the served reply does not ask for the timing", !/month|when would you/i.test(naro.final));
+const arHistory: T[] = [A("أهلاً! كيف يمكننا مساعدتك؟"), V("أسناني"), A("متى تقريباً تود القدوم إلى إسطنبول؟"), V("في أي وقت"), A("ما رقمك؟ يرجى إضافة رمز الدولة."), V("+905521595286")];
+const ar = servedAfterDrop(arHistory, "شكراً لك. في أي شهر يمكنك القدوم؟", "ar");
+check("Arabic: the timing question is dropped and the fallback offer is in Arabic", !/شهر/.test(ar.final) && /[؟?]\s*$/.test(ar.final) && /[\u0600-\u06FF]/.test(ar.final.split("\n").pop() ?? ""), JSON.stringify(ar.final));
+const routeSrc = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
+check("the route drops the question before the lead step and before the must-lead fallback", routeSrc.indexOf("withoutReaskedTiming(singleQuestion") > 0 && routeSrc.indexOf("withoutReaskedTiming(singleQuestion") < routeSrc.indexOf("ensureLeadStep(priced.reply") && routeSrc.indexOf("ensureLeadStep(priced.reply") < routeSrc.indexOf("ensureLeads(beforeLeads"));
+check("a reply whose other question remains is not given a second one", servedAfterDrop(toNumber, "Thank you.\n\nWhich month suits you?\n\nAny allergies?").final.match(/[?？؟]/g)?.length === 1);
+
 for (const answer of ["Whenever you want", "any time", "Anytime", "flexible", "I'm flexible", "not sure yet", "whenever"]) {
   const h: T[] = [
     V("Hi"), A("Hello! What brought you to us?"), V("My teeth"),
