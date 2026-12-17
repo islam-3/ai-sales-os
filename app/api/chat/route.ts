@@ -17,6 +17,7 @@ import {
   ensureWhatsapp,
   photoDeferred,
   reasked,
+  withoutReaskedTiming,
   knownName,
   mustLead,
   nextLeadStep,
@@ -1012,7 +1013,9 @@ async function handleChat(body: Record<string, unknown>) {
   ];
   const fallback = safeFallbackFor(visitorSoFar, tenant.settings.chat_language);
 
-  const shaped = cleaned === null ? null : enforceSingleQuestion(stripMarkup(cleaned));
+  const singleQuestion = cleaned === null ? null : enforceSingleQuestion(stripMarkup(cleaned));
+  // A question for something they already gave is dropped (timing only).
+  const shaped = singleQuestion === null ? null : withoutReaskedTiming(singleQuestion, collected);
 
   // The price step, if the reply to a price question left it out. Our own
   // fixed sentence, so it is added before the leak check below rather
@@ -1148,7 +1151,9 @@ async function handleChat(body: Record<string, unknown>) {
       ...(reflection ? { reflection: reflects(reply, reflection) ? "reflected" : "not_reflected" } : {}),
       ...(ledOn ? { leadsOutcome: ledOn.outcome } : {}),
       ...(sentTo ? { whatsappOutcome: sentTo.outcome } : {}),
-      // Asked again although given: recorded, never rewritten.
+      // Asked again although given: recorded. The timing question is
+      // dropped from the reply first (withoutReaskedTiming), and noted.
+      ...(shaped !== singleQuestion ? { timingReaskDropped: true } : {}),
       ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,

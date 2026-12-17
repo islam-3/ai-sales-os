@@ -19,6 +19,7 @@ import { collectedLines, LEAD_LINE, leadStepLines, reflectionLines, type LeadIte
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
+import { withoutPhotoMarker } from "./phone-number";
 
 export type ChatTurn = { role: string; content: string };
 
@@ -234,7 +235,7 @@ const CONTACT_SIGNALS = [
 export function hasContactDetails(history: ChatTurn[]): boolean {
   return history
     .filter((turn) => turn.role === "user")
-    .some((turn) => CONTACT_SIGNALS.some((signal) => signal.test(turn.content)));
+    .some((turn) => CONTACT_SIGNALS.some((signal) => signal.test(withoutPhotoMarker(turn.content))));
 }
 
 export type HesitationSignal = {
