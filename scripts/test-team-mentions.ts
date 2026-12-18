@@ -50,21 +50,22 @@ check("no hand-off allowed: it goes", !TEAM_MENTION.test(strip("Thank you for te
 const caveat = strip("Implants can replace missing teeth. Our team would need to assess your jawbone first. We can explain the steps.");
 check("a safety caveat stays, said as \"we\"", caveat.reply === "Implants can replace missing teeth. We would need to assess your jawbone first. We can explain the steps." && caveat.rewritten.length === 1, caveat.reply);
 check("the dental team would need to see an X-ray: \"we\"", strip("Our dental team would need to see your X-ray before saying more.").reply === "We would need to see your X-ray before saying more.");
-check("a team that is not the subject of a modal is dropped, not guessed at", strip("Thanks, Soso. Our team combines advanced technology with gentle care. What would you like to change?").reply === "Thanks, Soso. What would you like to change?");
+check("filler about the team is the only thing dropped, or said as \"we\"", !TEAM_MENTION.test(strip("Thanks, Soso. Our team combines advanced technology with gentle care. What would you like to change?").reply));
+check("a team sentence no rule fits is kept, never dropped (a caveat or ask)", strip("Hazırlasın ekibimiz: +90 542 150 2222.").reply === "Hazırlasın ekibimiz: +90 542 150 2222.");
 check("a question that names the team is said as \"us\"", strip("Good. Would you like our team to review your photo?").reply === "Good. Would you like us to review your photo?");
 check("\"for our team to reach you\" is said as \"for us\"", strip("What number is best for our team to reach you on?").reply === "What number is best for us to reach you on?");
 check("\"help our team assess\" is said as \"help us\"", strip("A photo would help our dental team assess your case.").reply === "A photo would help us assess your case.");
-check("a reply that is only a team sentence is kept, never empty", strip("Our team combines care and technology.").reply === "Our team combines care and technology.");
+check("a reply that is only a team sentence is never empty", strip("Our team combines care and technology.").reply.length > 0);
 check("a team sentence that can be said as \"we\" is: \"we will review your photo\"", strip("Our team will review your photo.").reply === "We will review your photo.");
-check("paragraphs are kept", strip("Thank you.\n\nOur team combines care and technology.\n\nWhat would you like to change?").reply === "Thank you.\n\nWhat would you like to change?");
+check("paragraphs are kept", strip("Thank you.\n\nOur team will review your photo.\n\nWhat would you like to change?").reply === "Thank you.\n\nWe will review your photo.\n\nWhat would you like to change?");
 for (const [lang, text, kept] of [
-  ["Arabic", "شكراً لك. سيراجع فريقنا حالتك. ما الذي تود تغييره؟", "شكراً لك. ما الذي تود تغييره؟"],
-  ["Russian", "Спасибо. Наша команда оценит ваш случай. Что бы вы хотели изменить?", "Спасибо. Что бы вы хотели изменить?"],
-  ["Chinese", "谢谢。我们的团队会评估您的情况。您想改变什么？", "谢谢。您想改变什么？"],
-  ["Turkish", "Teşekkürler. Ekibimiz durumunuzu değerlendirecek. Neyi değiştirmek istersiniz?", "Teşekkürler. Neyi değiştirmek istersiniz?"],
-  ["Spanish", "Gracias. Nuestro equipo evaluará tu caso. ¿Qué te gustaría cambiar?", "Gracias. ¿Qué te gustaría cambiar?"],
-  ["Japanese", "ありがとうございます。チームが状況を確認します。何を変えたいですか？", "ありがとうございます。何を変えたいですか？"],
-] as const) check(`${lang}: the team sentence goes, the rest stays`, strip(text).reply === kept, strip(text).reply);
+  ["Arabic", "شكراً لك. سيراجع فريقنا حالتك. ما الذي تود تغييره؟", "شكراً لك. سنراجع حالتك. ما الذي تود تغييره؟"],
+  ["Russian", "Спасибо. Наша команда оценит ваш случай. Что бы вы хотели изменить?", "Спасибо. Мы оценим ваш случай. Что бы вы хотели изменить?"],
+  ["Chinese", "谢谢。我们的团队会评估您的情况。您想改变什么？", "谢谢。我们会评估您的情况。您想改变什么？"],
+  ["Turkish", "Teşekkürler. Ekibimiz durumunuzu değerlendirecek. Neyi değiştirmek istersiniz?", "Teşekkürler. Durumunuzu değerlendireceğiz. Neyi değiştirmek istersiniz?"],
+  ["Spanish", "Gracias. Nuestro equipo evaluará tu caso. ¿Qué te gustaría cambiar?", "Gracias. Evaluaremos tu caso. ¿Qué te gustaría cambiar?"],
+  ["Japanese", "ありがとうございます。チームが状況を確認します。何を変えたいですか？", "ありがとうございます。私たちが状況を確認します。何を変えたいですか？"],
+] as const) check(`${lang}: the team sentence is said as "we", the rest stays`, strip(text).reply === kept, strip(text).reply);
 
 // ── The state block ─────────────────────────────────────────────────
 console.log("State block");

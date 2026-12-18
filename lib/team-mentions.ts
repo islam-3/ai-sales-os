@@ -25,6 +25,7 @@
 
 import { NEXT_STATED } from "./lead-steps";
 import { splitSentences } from "./punctuation";
+import { asWe, isFiller } from "./team-rewrite";
 
 // Latin scripts need word boundaries ("staff", not "staffing"); the others
 // have no spaces to bound on, so their words are matched as they come.
@@ -85,32 +86,7 @@ export function teamLines(allowed: { handoff: boolean; closing: boolean }): stri
   return lines;
 }
 
-// English only: "our team would need to assess…" said as "we would need to
-// assess…", "would help our team assess" as "would help us assess", "so our
-// team can" as "so we can", "for our team to" as "for us to". Only the
-// shapes where the swap is exact. Anywhere else, and in every other
-// language, the sentence is dropped: a guess at someone else's grammar is
-// worse than a shorter reply.
-const WHO = "(?:our|the)\\s+(?:[a-z-]+\\s+){0,2}?(?:team|doctors?|dentists?|surgeons?|specialists?|experts?|staff|advis[eo]rs?|consultants?|coordinators?)\\b";
-const WE_RULES: [RegExp, string | ((m: string, ...g: string[]) => string)][] = [
-  // "help our team assess", "let our team see", "ask our team to"
-  [new RegExp(`\\b(help|helps|helped|let|lets|allow|allows|enable|enables|ask|asks)\\s+${WHO}`, "gi"), "$1 us"],
-  // "so our team can give you…"
-  [new RegExp(`\\b(so|so that)\\s+${WHO}(?=\\s+(?:can|could|may|will|would)\\b)`, "gi"), "$1 we"],
-  // "would you like our team to explain…"
-  [new RegExp(`\\b(like|want|prefer)\\s+${WHO}(?=\\s+to\\b)`, "gi"), "$1 us"],
-  // "for our team to know", "reviewed by our team", "send it to our team", "with our team"
-  [new RegExp(`\\b(for|by|with|to|from)\\s+${WHO}`, "gi"), "$1 us"],
-  // "our team would need to assess…" (subject before a modal)
-  [new RegExp(`\\b${WHO}(?:\\s+at\\s+[^,.;?!]{1,60}?)?(?=\\s+(?:would|will|can|could|may|might|should|must)\\b)`, "gi"), "\u0000WE"],
-];
-function asWe(sentence: string): string {
-  let out = sentence;
-  for (const [rule, replacement] of WE_RULES) out = out.replace(rule, replacement as string);
-  return out.replace(/\u0000WE/g, "we").replace(/(^|[.!?]\s+)we\b/g, (_m, lead: string) => `${lead}We`);
-}
-
-export type TeamCheck = { reply: string; dropped: string[]; rewritten: string[] };
+export type TeamCheck = { reply: string; dropped: string[]; rewritten: string[]; kept: string[] };
 
 /**
  * The reply with team mentions kept only where they are allowed.
@@ -118,13 +94,14 @@ export type TeamCheck = { reply: string; dropped: string[]; rewritten: string[] 
  *            states it (NEXT_STATED) stays;
  *   handoff: the visitor asked something the business may not answer, so
  *            one hand-off stays.
- * Everything else is said as "we" (English, subject before a modal) or
- * dropped. A reply that would be left empty is returned as it was.
+ * Everything else is said as "we" in the language it is in, or, when no
+ * common shape fits, kept as it is; only pure filler is dropped. A reply that would be left empty is returned as it was.
  */
 export function withoutTeamMentions(reply: string, allowed: { handoff: boolean; closing: boolean }): TeamCheck {
-  if (!TEAM_MENTION.test(reply)) return { reply, dropped: [], rewritten: [] };
+  if (!TEAM_MENTION.test(reply)) return { reply, dropped: [], rewritten: [], kept: [] };
   const dropped: string[] = [];
   const rewritten: string[] = [];
+  const kept: string[] = [];
   let handoffKept = false;
   const lines = reply.split(/(\n+)/).map((line) => {
     if (/^\n+$/.test(line) || !TEAM_MENTION.test(line)) return line;
@@ -138,19 +115,29 @@ export function withoutTeamMentions(reply: string, allowed: { handoff: boolean; 
         }
         // The closing next step stated anywhere else is a second or early
         // announcement: gone, not said as "we".
-        const we = NEXT_STATED.test(sentence) ? sentence : asWe(sentence);
+        if (NEXT_STATED.test(sentence)) {
+          dropped.push(sentence);
+          return "";
+        }
+        const we = asWe(sentence);
         if (we !== sentence && !TEAM_MENTION.test(we)) {
           rewritten.push(sentence);
           return we;
         }
-        dropped.push(sentence);
-        return "";
+        // No rewrite fits. Only pure filler goes; a question, a caveat or an
+        // ask stays as it was: losing it costs more than one more mention.
+        if (isFiller(sentence)) {
+          dropped.push(sentence);
+          return "";
+        }
+        kept.push(sentence);
+        return sentence;
       })
       .filter(Boolean)
       // Chinese and Japanese sentences are not separated by a space.
       .reduce((joined, sentence) => (!joined ? sentence : /[。！？]$/.test(joined) ? joined + sentence : `${joined} ${sentence}`), "");
   });
   const out = lines.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
-  if (!new RegExp("\\p{L}", "u").test(out)) return { reply, dropped: [], rewritten: [] };
-  return { reply: out, dropped, rewritten };
+  if (!new RegExp("\\p{L}", "u").test(out)) return { reply, dropped: [], rewritten: [], kept: [] };
+  return { reply: out, dropped, rewritten, kept };
 }
