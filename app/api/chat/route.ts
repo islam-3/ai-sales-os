@@ -17,7 +17,7 @@ import {
   ensureWhatsapp,
   photoDeferred,
   reasked,
-  withoutReaskedTiming,
+  withoutReaskedItems,
   withoutRepeatedQuestion,
   knownName,
   mustLead,
@@ -52,6 +52,7 @@ import {
 import { safeFallbackFor } from "@/lib/safe-fallback";
 import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
+import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
 import { withOpenAIFallback } from "@/lib/openai-fallback";
@@ -906,6 +907,16 @@ async function handleChat(body: Record<string, unknown>) {
     photoSent: hasPhoto || turnsWithLatest.some((t) => t.role === "user" && t.content.includes("[Photo attached:")),
   };
   const collected = collectedItems(turnsWithLatest, knownSoFar);
+  // When the team may be named this turn (lib/team-mentions.ts): a hand-off
+  // when the visitor asked for something the business may not answer (the
+  // answer-gap gate, shouldJudge, on the classifier already read this turn)
+  // and not already twice; the closing next step.
+  const teamAllowed = {
+    handoff:
+      shouldJudge(signals) &&
+      handoffsSoFar(turnsWithLatest.filter((t) => t.role === "assistant").map((t) => t.content)) < MAX_HANDOFF_REPLIES,
+    closing: leadStep?.item === "next" || priceStep.kind === "quote_follows",
+  };
   const leads = mustLead({
     step: leadStep,
     history: turnsWithLatest,
@@ -924,7 +935,8 @@ async function handleChat(body: Record<string, unknown>) {
     leadStep,
     reflection,
     leads && leadStep === null,
-    collected
+    collected,
+    teamAllowed
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -1019,9 +1031,13 @@ async function handleChat(body: Record<string, unknown>) {
   // and so is a question the assistant already asked and they replied to.
   // What is left still ends on a next step: ensureLeadStep and ensureLeads
   // follow, as for any reply with no question.
-  const timingKept = singleQuestion === null ? null : withoutReaskedTiming(singleQuestion, collected);
+  const timingKept = singleQuestion === null ? null : withoutReaskedItems(singleQuestion, collected);
   const repeats = timingKept === null ? null : withoutRepeatedQuestion(timingKept, turnsWithLatest, leadStep);
-  const shaped = repeats === null ? null : repeats.reply;
+  // The team is named only for a hand-off and the closing step; elsewhere
+  // it is "we" or the sentence goes. What is left still ends on a next step
+  // (ensureLeadStep, ensureLeads follow).
+  const teamChecked = repeats === null ? null : withoutTeamMentions(repeats.reply, teamAllowed);
+  const shaped = teamChecked === null ? null : teamChecked.reply;
 
   // The price step, if the reply to a price question left it out. Our own
   // fixed sentence, so it is added before the leak check below rather
@@ -1159,8 +1175,12 @@ async function handleChat(body: Record<string, unknown>) {
       ...(sentTo ? { whatsappOutcome: sentTo.outcome } : {}),
       // Asked again although given: recorded. The timing question is
       // dropped from the reply first (withoutReaskedTiming), and noted.
-      ...(timingKept !== singleQuestion ? { timingReaskDropped: true } : {}),
+      ...(timingKept !== singleQuestion ? { reaskDropped: true } : {}),
       ...(repeats && repeats.dropped.length ? { repeatedQuestionDropped: repeats.dropped } : {}),
+      ...(teamChecked && (teamChecked.dropped.length || teamChecked.rewritten.length)
+        ? { teamMentions: { dropped: teamChecked.dropped, rewritten: teamChecked.rewritten } }
+        : {}),
+      ...(teamAllowed.handoff ? { teamHandoffAllowed: true } : {}),
       ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
       businessFacts: businessFacts.length,

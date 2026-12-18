@@ -23,7 +23,7 @@ import {
   mustLead,
   nextLeadStep,
   reasked,
-  withoutReaskedTiming,
+  withoutReaskedItems,
   requiredLeadItems,
 
   type LeadKnown,
@@ -111,12 +111,12 @@ console.log("Bug 2: timing re-asked");
 const collected = collectedItems(toNumber, known(toNumber));
 check("Naro: timing is collected after 'Whenever you want'", collected.includes("timing"), collected.join());
 check("Naro: reasked() flags the production reply", reasked(REASK, collected).includes("timing"));
-const fixed = withoutReaskedTiming(REASK, collected);
+const fixed = withoutReaskedItems(REASK, collected);
 check("Naro: the timing question is removed from that reply", !/month|when/i.test(fixed) && /Thank you/.test(fixed), JSON.stringify(fixed));
-check("a reply that is only the timing question is not served empty", withoutReaskedTiming("Roughly when would you like to come?", collected).length > 0);
-check("a timing question is kept while timing is not collected", withoutReaskedTiming(REASK, []) === REASK);
-check("other questions in the reply are kept", withoutReaskedTiming("Thank you.\n\nWhich month suits you?\n\nDo you have any allergies?", collected).includes("allergies"));
-check("a statement is kept", withoutReaskedTiming("Timing is flexible, noted. Thank you.", collected) === "Timing is flexible, noted. Thank you.");
+check("a reply that is only the timing question is not served empty", withoutReaskedItems("Roughly when would you like to come?", collected).length > 0);
+check("a timing question is kept while timing is not collected", withoutReaskedItems(REASK, []) === REASK);
+check("other questions in the reply are kept", withoutReaskedItems("Thank you.\n\nWhich month suits you?\n\nDo you have any allergies?", collected).includes("allergies"));
+check("a statement is kept", withoutReaskedItems("Timing is flexible, noted. Thank you.", collected) === "Timing is flexible, noted. Thank you.");
 
 // ── After the drop, the reply still ends on a next step ─────────────
 // The route's order: drop the re-asked timing, ensureLeadStep (none this
@@ -127,7 +127,7 @@ const previousOf = (h: T[]) => h.filter((t) => t.role === "assistant").map((t) =
 const servedAfterDrop = (history: T[], reply: string, chatLanguage?: string) => {
   const col = collectedItems(history, known(history));
   const step = stepAt(history);
-  const dropped = withoutReaskedTiming(reply, col);
+  const dropped = withoutReaskedItems(reply, col);
   const led = ensureLeadStep(dropped, step, { visitorMessages: visitorOf(history), chatLanguage });
   const leads = mustLead({ step, history, hesitationRepeated: false, impatient: false, priceStepDue: false });
   const final = leads ? ensureLeads(led.reply, { visitorMessages: visitorOf(history), chatLanguage, previousReplies: previousOf(history) }).reply : led.reply;
@@ -142,7 +142,7 @@ const arHistory: T[] = [A("أهلاً! كيف يمكننا مساعدتك؟"), V
 const ar = servedAfterDrop(arHistory, "شكراً لك. في أي شهر يمكنك القدوم؟", "ar");
 check("Arabic: the timing question is dropped and the fallback offer is in Arabic", !/شهر/.test(ar.final) && /[؟?]\s*$/.test(ar.final) && /[\u0600-\u06FF]/.test(ar.final.split("\n").pop() ?? ""), JSON.stringify(ar.final));
 const routeSrc = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
-check("the route drops the question before the lead step and before the must-lead fallback", routeSrc.indexOf("withoutReaskedTiming(singleQuestion") > 0 && routeSrc.indexOf("withoutReaskedTiming(singleQuestion") < routeSrc.indexOf("ensureLeadStep(priced.reply") && routeSrc.indexOf("ensureLeadStep(priced.reply") < routeSrc.indexOf("ensureLeads(beforeLeads"));
+check("the route drops the question before the lead step and before the must-lead fallback", routeSrc.indexOf("withoutReaskedItems(singleQuestion") > 0 && routeSrc.indexOf("withoutReaskedItems(singleQuestion") < routeSrc.indexOf("ensureLeadStep(priced.reply") && routeSrc.indexOf("ensureLeadStep(priced.reply") < routeSrc.indexOf("ensureLeads(beforeLeads"));
 check("a reply whose other question remains is not given a second one", servedAfterDrop(toNumber, "Thank you.\n\nWhich month suits you?\n\nAny allergies?").final.match(/[?？؟]/g)?.length === 1);
 
 for (const answer of ["Whenever you want", "any time", "Anytime", "flexible", "I'm flexible", "not sure yet", "whenever"]) {

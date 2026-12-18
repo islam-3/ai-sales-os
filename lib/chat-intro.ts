@@ -51,7 +51,7 @@ export type ChatIntro = {
 const MAX_INTRO_CHARS = 130;
 
 /**
- * First sentence of the description, trimmed to something that reads as a
+ * The sentences of the description that fit, trimmed to something that reads as a
  * greeting rather than an essay.
  *
  * Owners write descriptions of wildly different lengths — some a phrase,
@@ -74,17 +74,21 @@ function shortIntro(description: string, businessName: string): string | null {
     }
   }
 
-  // Split on sentence enders followed by a space, so decimals and
-  // abbreviations mid-sentence don't cut it short.
-  const firstSentence = cleaned.split(/(?<=[.!?])\s/)[0] ?? cleaned;
-
-  if (firstSentence.length <= MAX_INTRO_CHARS) return firstSentence;
-
-  // Too long even as one sentence — cut on a word boundary and ellipsize
-  // rather than slicing mid-word.
-  const cut = firstSentence.slice(0, MAX_INTRO_CHARS);
-  const lastSpace = cut.lastIndexOf(" ");
-  return `${(lastSpace > 40 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.]$/, "")}…`;
+  // Whole sentences only, as many as fit. A cut mid-sentence read as
+  // "…the smile and look you've always… How can we help you today?"
+  // (prof-clinic, 2026-12-18). Sentence enders followed by a space, so
+  // decimals and abbreviations mid-sentence don't split it; and after
+  // 。！？, which are not followed by a space in Chinese and Japanese.
+  // If not even the first sentence fits, there is no line: a greeting one
+  // sentence shorter beats one that stops half way, and the rest of it
+  // says the same things.
+  let out = "";
+  for (const sentence of cleaned.split(/(?<=[.!?؟])\s+|(?<=[。！？])/)) {
+    const next = out ? `${out} ${sentence.trim()}` : sentence.trim();
+    if (next.length > MAX_INTRO_CHARS) break;
+    out = next;
+  }
+  return out || null;
 }
 
 /**
