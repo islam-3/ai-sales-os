@@ -97,28 +97,28 @@ export function priceStepLines(step: PriceStep, impatient: boolean): string[] {
       return [
         "",
         priceRule,
-        "Then end the reply with exactly one concrete next step: for an accurate quote the team needs to see their case, so invite them to attach a photo of it here in the chat and to leave their name and WhatsApp number.",
+        "Then end the reply with exactly one concrete next step: for an accurate quote we need to see their case, so invite them to attach a photo of it here in the chat and to leave their name and WhatsApp number.",
         form,
       ];
     case "details_and_contact":
       return [
         "",
         priceRule,
-        "Then end the reply with exactly one concrete next step: for an accurate quote the team needs a few details, so invite them to say briefly what they need and to leave their name and WhatsApp number here in the chat.",
+        "Then end the reply with exactly one concrete next step: for an accurate quote we need a few details, so invite them to say briefly what they need and to leave their name and WhatsApp number here in the chat.",
         form,
       ];
     case "case_only":
       return [
         "",
         priceRule,
-        "They have already given their contact details. End the reply with one concrete next step: for an accurate quote the team needs to see their case, so invite them to attach a photo of it here in the chat.",
+        "They have already given their contact details. End the reply with one concrete next step: for an accurate quote we need to see their case, so invite them to attach a photo of it here in the chat.",
         form,
       ];
     case "quote_follows":
       return [
         "",
         priceRule,
-        "They have already given everything the team needs to prepare a quote. Tell them the team will follow up with an accurate quote. Ask for nothing else.",
+        "They have already given everything we need to prepare a quote. Tell them the team will follow up with an accurate quote. Ask for nothing else.",
       ];
   }
 }
@@ -132,31 +132,31 @@ export function priceStepLines(step: PriceStep, impatient: boolean): string[] {
  */
 export const PRICE_STEP_SENTENCES: Record<FallbackLanguage, { case: string; details: string }> = {
   en: {
-    case: "For an accurate quote, our team needs to see your case. Could you attach a photo of it here and leave your name and WhatsApp number?",
-    details: "For an accurate quote, our team needs a few details. Could you tell us briefly what you need and leave your name and WhatsApp number?",
+    case: "For an accurate quote, we need to see your case. Could you attach a photo of it here and leave your name and WhatsApp number?",
+    details: "For an accurate quote, we need a few details. Could you tell us briefly what you need and leave your name and WhatsApp number?",
   },
   ar: {
-    case: "للحصول على عرض سعر دقيق، يحتاج فريقنا إلى الاطلاع على حالتك. هل يمكنك إرفاق صورة توضّحها هنا، مع ترك اسمك ورقم الواتساب الخاص بك؟",
-    details: "للحصول على عرض سعر دقيق، يحتاج فريقنا إلى بعض التفاصيل. هل يمكنك أن تخبرنا باختصار بما تحتاج إليه، مع ترك اسمك ورقم الواتساب الخاص بك؟",
+    case: "للحصول على عرض سعر دقيق، نحتاج إلى الاطلاع على حالتك. هل يمكنك إرفاق صورة توضّحها هنا، مع ترك اسمك ورقم الواتساب الخاص بك؟",
+    details: "للحصول على عرض سعر دقيق، نحتاج إلى بعض التفاصيل. هل يمكنك أن تخبرنا باختصار بما تحتاج إليه، مع ترك اسمك ورقم الواتساب الخاص بك؟",
   },
   ru: {
-    case: "Чтобы назвать точную цену, нашей команде нужно увидеть ваш случай. Можете прикрепить здесь фото и оставить своё имя и номер WhatsApp?",
-    details: "Чтобы назвать точную цену, нашей команде нужно несколько деталей. Можете коротко рассказать, что вам нужно, и оставить своё имя и номер WhatsApp?",
+    case: "Чтобы назвать точную цену, нам нужно увидеть ваш случай. Можете прикрепить здесь фото и оставить своё имя и номер WhatsApp?",
+    details: "Чтобы назвать точную цену, нам нужно несколько деталей. Можете коротко рассказать, что вам нужно, и оставить своё имя и номер WhatsApp?",
   },
   tr: {
-    case: "Size net bir fiyat verebilmemiz için ekibimizin durumunuzu görmesi gerekiyor. Buraya bir fotoğraf ekleyip adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
-    details: "Size net bir fiyat verebilmemiz için ekibimizin birkaç ayrıntıya ihtiyacı var. Neye ihtiyacınız olduğunu kısaca anlatıp adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
+    case: "Size net bir fiyat verebilmemiz için durumunuzu görmemiz gerekiyor. Buraya bir fotoğraf ekleyip adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
+    details: "Size net bir fiyat verebilmemiz için birkaç ayrıntıya ihtiyacımız var. Neye ihtiyacınız olduğunu kısaca anlatıp adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
   },
   es: {
-    case: "Para darte un precio exacto, nuestro equipo necesita ver tu caso. ¿Puedes adjuntar aquí una foto y dejarnos tu nombre y tu número de WhatsApp?",
-    details: "Para darte un precio exacto, nuestro equipo necesita algunos detalles. ¿Puedes contarnos brevemente qué necesitas y dejarnos tu nombre y tu número de WhatsApp?",
+    case: "Para darte un precio exacto, necesitamos ver tu caso. ¿Puedes adjuntar aquí una foto y dejarnos tu nombre y tu número de WhatsApp?",
+    details: "Para darte un precio exacto, necesitamos algunos detalles. ¿Puedes contarnos brevemente qué necesitas y dejarnos tu nombre y tu número de WhatsApp?",
   },
   zh: {
-    case: "为了给您准确的报价，我们的团队需要了解您的具体情况。您可以在这里上传一张相关照片，并留下您的姓名和WhatsApp号码吗？",
-    details: "为了给您准确的报价，我们的团队需要了解一些细节。您可以简单说说您的需求，并留下您的姓名和WhatsApp号码吗？",
+    case: "为了给您准确的报价，我们需要了解您的具体情况。您可以在这里上传一张相关照片，并留下您的姓名和WhatsApp号码吗？",
+    details: "为了给您准确的报价，我们需要了解一些细节。您可以简单说说您的需求，并留下您的姓名和WhatsApp号码吗？",
   },
   ja: {
-    case: "正確なお見積もりのため、担当チームが状況を確認する必要があります。こちらに写真を添付し、お名前とWhatsApp番号を教えていただけますか？",
+    case: "正確なお見積もりのため、状況を確認する必要があります。こちらに写真を添付し、お名前とWhatsApp番号を教えていただけますか？",
     details: "正確なお見積もりのため、いくつか詳細をお伺いする必要があります。ご希望の内容を簡単に教えていただき、お名前とWhatsApp番号もお知らせいただけますか？",
   },
 };

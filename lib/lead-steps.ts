@@ -35,6 +35,7 @@
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
 import { detectScript } from "./visitor-language";
 import { hasValidPhone, normaliseDigits, withoutPhotoMarker } from "./phone-number";
+import { splitSentences } from "./punctuation";
 
 export type LeadItem = "name" | "understand" | "timing" | "contact" | "photo";
 export const LEAD_ITEM_ORDER: readonly LeadItem[] = ["name", "understand", "timing", "contact", "photo"];
@@ -48,7 +49,7 @@ export const ASKS: Record<LeadItem, RegExp> = {
   name: /your (full )?name|what('s| is) your name|(may|can|could) I (have|ask|get|take) your name|who (am I|I'm) speaking|اسمك|اسم حضرتك|ما اسم|ваше имя|как вас зовут|как к вам (можно )?обращаться|您的名字|你的名字|怎么称呼|贵姓|姓名|adınız|isminiz|adını|ismini|size nasıl hitap|tu nombre|su nombre|cómo te llamas|cómo se llama|お名前/i,
   contact: /(phone|whatsapp|contact|mobile) number|your number|best number|reach you|how (can|could|should) (we|the team) (reach|contact)|رقمك|رقم (الهاتف|الجوال|واتساب|الواتساب|للتواصل)|ваш номер|по какому номеру|номер телефона|номер для связи|номер whatsapp|ваш телефон|电话|号码|手机|联系方式|numaranız|numaranızı|numara|telefon numara|whatsapp numara|tu número|su número|número para|número de (teléfono|whatsapp)|電話番号|連絡先/i,
   // Generic for any business: the goal, or how the situation affects them.
-  understand: /hoping to (achieve|change|get|improve)|hope to (achieve|change|get)|what (would|do) you (most )?(like|want|hope) to (achieve|change|improve)|main thing you|how (is|has) (it|this|that|the [a-z ]{1,30}) (been )?affect|affecting you|what has (that|it|this) been like|matters? (most )?to you|your (main )?goal|يؤثر عليك|أثّر عليك|أثر عليك|تأمل في تحقيق|تأمل أن|هدفك|влияет|повлиял|добиться|чего вам (больше всего )?хочется|最希望|想达到|影响|başarmayı|etkiliyor|etkiledi|umuyorsunuz|conseguir|afectando|afectado|esperas lograr|かなえたい|影響/i,
+  understand: /hoping to (achieve|change|get|improve)|hope to (achieve|change|get)|what (would|do) you (most )?(like|want|hope) to (achieve|change|improve)|main thing you|how (is|has) (it|this|that|the [a-z ]{1,30}) (been )?affect|affecting you|what has (that|it|this) been like|matters? (most )?to you|your (main )?goal|يؤثر عليك|أثّر عليك|أثر عليك|تأمل في تحقيق|تأمل أن|هدفك|влияет|повлиял|добиться|чего вам (больше всего )?хочется|最希望|想达到|影响|başarmayı|etkiliyor|etkiledi|umuyorsunuz|conseguir|afectando|afectado|esperas lograr|かなえたい|影響|tell (us|me)\b[^.?!]{0,25}\babout (your|the) (situation|case|story|experience)|about your (situation|case|story)|(sobre|de) (tu|su) (situación|caso|historia)|tu situación|su situación|عن (وضعك|حالتك|وضعكم|حالتكم)|о (вашей )?ситуации|расскажите (нам )?(немного )?о|durumunuz\w* hakkında|(cuéntanos|cuéntame|háblanos|platícanos) (un poco )?(de|sobre) (tu|su) (situación|caso)|(您|你)的(情况|状况|处境)|状況について|ご状況/i,
   timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
   photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真/i,
 };
@@ -162,6 +163,20 @@ export function visitorGoal(history: { role: string; content: string }[]): strin
 export function collectedItems(history: Turn[], known: LeadKnown): LeadItem[] {
   const out: LeadItem[] = [];
   if (known.name || knownName(history, null)) out.push("name");
+  // The understand question, asked after their need and replied to (anything
+  // but a question back), or what they told unprompted. It was missing, so
+  // nothing said "already asked": prof-clinic, 2026-12-18, "What has it been
+  // like for you without them?" / "very hard", then "Would you like to tell
+  // us a little about your situation?" after the name.
+  const understood =
+    sharedSituation(history) !== null ||
+    history.some((t, i) => {
+      if (t.role !== "assistant" || history.slice(0, i).filter((x) => x.role === "user").length < 2) return false;
+      if (!ASKS.understand.test(withoutOwnLines(t.content))) return false;
+      const answer = history.slice(i + 1).find((x) => x.role === "user")?.content ?? "";
+      return !!answer && !QUESTION.test(answer);
+    });
+  if (understood) out.push("understand");
   if (known.contact || history.some((t) => t.role === "user" && hasNumber(t.content))) out.push("contact");
   const timingAnswered = history.some((t, i) => {
     if (t.role !== "assistant" || !ASKS.timing.test(t.content)) return false;
@@ -194,19 +209,19 @@ export function reasked(reply: string, items: LeadItem[]): LeadItem[] {
 }
 
 /**
- * The reply without a question that asks for the timing again, when the
- * visitor already answered it ("Whenever you want", "flexible"). Until
- * now reasked() only recorded: on test-clinic, 2026-12-16, "Which month
- * would you be able to come to Istanbul for the first visit?" went out
- * with meta.reasked = ["timing"] and nothing acted on it. Timing only:
- * its phrases name nothing but the question, where "contact" and "photo"
- * also appear in statements. A reply that was only that question is kept
- * as it is, never served empty.
+ * The reply without a question that asks again for an item the visitor
+ * already gave: the timing ("Whenever you want", then "Which month would
+ * you be able to come…?", test-clinic 2026-12-16) and what they hope to
+ * achieve (prof-clinic 2026-12-18). Until then reasked() only recorded.
+ * Only these two: their phrases name nothing but the question, where
+ * "contact" and "photo" also appear in statements. A reply that was only
+ * that question is kept as it is, never served empty.
  */
-export function withoutReaskedTiming(reply: string, collected: LeadItem[]): string {
-  if (!collected.includes("timing")) return reply;
+export function withoutReaskedItems(reply: string, collected: LeadItem[]): string {
+  const items = (["timing", "understand"] as LeadItem[]).filter((i) => collected.includes(i));
+  if (items.length === 0) return reply;
   const kept = reply
-    .replace(/[^.!?。！？؟\n]*[?？؟]/g, (q) => (ASKS.timing.test(q) ? "" : q))
+    .replace(/[^.!?。！？؟\n]*[?？؟]/g, (q) => (items.some((i) => ASKS[i].test(q)) ? "" : q))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -528,7 +543,7 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
   if (step.item === "next") {
     return [
       "",
-      "Everything the team needs is collected. Do NOT wind down with a bare acknowledgement: respond briefly, then say plainly what happens next, that the team will contact them on the number they gave. Ask nothing else.",
+      "Everything we need is collected. Do NOT wind down with a bare acknowledgement: respond briefly, then say plainly what happens next, that the team will contact them on the number they gave. Ask nothing else.",
     ];
   }
   if (step.item === "wind_down") {
@@ -541,7 +556,7 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
     return [
       "",
       "The number they gave does not look valid for its country (too many or too few digits, or no country code). Ask them once, kindly, to double-check it, including the country code. Do not hold the conversation on it.",
-      "NEXT STEP, decided for this turn: ask them to double-check the number. End your message with that question.",
+      "NEXT STEP, decided for this turn: ask them to double-check the number, and nothing else: your whole reply is that question, or one short thank-you and then that question. No offer, no new information, no other topic. End your message with that question.",
     ];
   }
   const ask: Record<LeadItem, string> = {
@@ -550,8 +565,8 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
       "ask ONE short question about their situation: what they most hope to achieve, or how the problem affects them day to day. Warm and specific to what they said; no list, no other question.",
     timing: "ask roughly when they would like to come.",
     contact:
-      "ask for the best number to reach them, in full international form with the country code, and say why in passing: the team may contact them from abroad.",
-    photo: "ask whether they can share a photo, as the way the team gives them an accurate answer. This is asked once only.",
+      "ask for the best number to reach them, in full international form with the country code, and say why in passing: we may contact them from abroad.",
+    photo: "ask whether they can share a photo, so that we can give them an accurate answer. This is asked once only.",
   };
   return [
     "",
@@ -568,9 +583,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "May I take your name?",
     understand: "What's the main thing you're hoping to achieve, and how is the current situation affecting you?",
     timing: "Roughly when would you like to come?",
-    contact: "What is the best number to reach you on? Please include the country code, so the team can reach you wherever you are.",
+    contact: "What is the best number to reach you on? Please include the country code, so we can reach you wherever you are.",
     contact_check: "That number doesn't look quite right. Could you double-check it, including the country code?",
-    photo: "If you can, a photo would help the team give you an accurate answer. Could you share one here?",
+    photo: "If you can, a photo would help us give you an accurate answer. Could you share one here?",
     next: "Our team will contact you on the number you gave to take this forward.",
     wind_down: "You're welcome. We're here if anything else comes to mind.",
   },
@@ -578,9 +593,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "هل يمكنني معرفة اسمك؟",
     understand: "ما أهم شيء تأمل في تحقيقه، وكيف يؤثر عليك الوضع الحالي؟",
     timing: "متى تفكر تقريباً في القدوم؟",
-    contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى يتمكن الفريق من الوصول إليك أينما كنت.",
+    contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى نتمكن من الوصول إليك أينما كنت.",
     contact_check: "يبدو أن هذا الرقم غير صحيح. هل يمكنك التأكد منه مع رمز البلد؟",
-    photo: "إن أمكن، ستساعد صورة الفريق على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
+    photo: "إن أمكن، ستساعدنا صورة على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
     next: "سيتواصل معك فريقنا على الرقم الذي شاركته لمتابعة الخطوات التالية.",
     wind_down: "على الرحب والسعة. نحن هنا إن خطر لك أي شيء آخر.",
   },
@@ -588,9 +603,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "Как к вам можно обращаться?",
     understand: "Чего вам больше всего хочется добиться и как нынешняя ситуация на вас влияет?",
     timing: "Когда вы планируете приехать?",
-    contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы команда могла дозвониться, где бы вы ни были.",
+    contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы мы могли дозвониться, где бы вы ни были.",
     contact_check: "Похоже, в номере ошибка. Не могли бы вы проверить его вместе с кодом страны?",
-    photo: "Если можно, фото поможет команде дать вам точный ответ. Не могли бы вы прислать его сюда?",
+    photo: "Если можно, фото поможет нам дать вам точный ответ. Не могли бы вы прислать его сюда?",
     next: "Наша команда свяжется с вами по указанному номеру, чтобы обсудить следующие шаги.",
     wind_down: "Пожалуйста. Мы здесь, если появится что-то ещё.",
   },
@@ -598,9 +613,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "Adınızı öğrenebilir miyim?",
     understand: "En çok neyi başarmayı umuyorsunuz ve mevcut durum sizi nasıl etkiliyor?",
     timing: "Yaklaşık ne zaman gelmeyi düşünüyorsunuz?",
-    contact: "Size ulaşabileceğimiz en iyi numara hangisi? Ekibin size nerede olursanız olun ulaşabilmesi için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
+    contact: "Size ulaşabileceğimiz en iyi numara hangisi? Size nerede olursanız olun ulaşabilmemiz için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
     contact_check: "Bu numara pek doğru görünmüyor. Ülke koduyla birlikte kontrol edebilir misiniz?",
-    photo: "Mümkünse bir fotoğraf, ekibin size doğru bir yanıt vermesine yardımcı olur. Buradan paylaşabilir misiniz?",
+    photo: "Mümkünse bir fotoğraf, size doğru bir yanıt vermemize yardımcı olur. Buradan paylaşabilir misiniz?",
     next: "Ekibimiz sonraki adımlar için verdiğiniz numaradan sizinle iletişime geçecek.",
     wind_down: "Rica ederiz. Aklınıza başka bir şey gelirse buradayız.",
   },
@@ -608,9 +623,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "¿Me podrías decir tu nombre?",
     understand: "¿Qué es lo que más esperas conseguir y cómo te está afectando la situación actual?",
     timing: "¿Más o menos cuándo te gustaría venir?",
-    contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que el equipo pueda localizarte estés donde estés.",
+    contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que podamos localizarte estés donde estés.",
     contact_check: "Ese número no parece del todo correcto. ¿Podrías revisarlo, incluido el código de país?",
-    photo: "Si puedes, una foto ayudaría al equipo a darte una respuesta precisa. ¿Podrías compartirla aquí?",
+    photo: "Si puedes, una foto nos ayudaría a darte una respuesta precisa. ¿Podrías compartirla aquí?",
     next: "Nuestro equipo se pondrá en contacto contigo en el número que nos diste para seguir adelante.",
     wind_down: "Con gusto. Aquí estamos si se te ocurre cualquier otra cosa.",
   },
@@ -618,9 +633,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "请问怎么称呼您？",
     understand: "您最希望达到的是什么？目前的情况对您有什么影响？",
     timing: "您大概打算什么时候过来？",
-    contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样团队无论您在哪里都能联系到您。",
+    contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样无论您在哪里我们都能联系到您。",
     contact_check: "这个号码看起来不太对。能否连同国家代码再确认一下？",
-    photo: "如果方便的话，一张照片能帮助团队给您更准确的答复。可以在这里发一张吗？",
+    photo: "如果方便的话，一张照片能帮助我们给您更准确的答复。可以在这里发一张吗？",
     next: "我们的团队会通过您留下的号码与您联系，继续下一步。",
     wind_down: "不客气。如果您还想到什么，我们随时都在。",
   },
@@ -628,9 +643,9 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     name: "お名前を伺ってもよろしいですか？",
     understand: "一番かなえたいことは何ですか？今の状況はどのように影響していますか？",
     timing: "だいたいいつ頃お越しになる予定ですか？",
-    contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしてもチームから連絡できるよう、国番号付きの国際形式でお願いします。",
+    contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしても私たちから連絡できるよう、国番号付きの国際形式でお願いします。",
     contact_check: "その番号は正しくないかもしれません。国番号も含めて、もう一度ご確認いただけますか？",
-    photo: "可能でしたら、写真があるとチームがより正確にお答えできます。こちらで共有していただけますか？",
+    photo: "可能でしたら、写真があるとより正確にお答えできます。こちらで共有していただけますか？",
     next: "次のステップについて、いただいた番号にチームからご連絡いたします。",
     wind_down: "どういたしまして。ほかに何かあれば、いつでもお知らせください。",
   },
@@ -892,6 +907,22 @@ export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
 }
 
 /**
+ * The number double-check as a reply: the sentences from the check on (two
+ * at most, thirty words at most), with one short thank-you before it if the
+ * reply had one. Null when the reply has no check sentence to keep.
+ */
+function checkOnly(reply: string): string | null {
+  const sentences = splitSentences(withoutOwnLines(reply));
+  const at = sentences.findIndex((x) => NUMBER_CHECK.test(x));
+  if (at < 0) return null;
+  const check = sentences.slice(at);
+  if (check.length > 2 || check.join(" ").split(/\s+/).length > 30) return null;
+  const before = sentences.slice(0, at);
+  const thanks = before.length === 1 && before[0].split(/\s+/).length <= 8 && !/\d|[?？؟]/.test(before[0]) ? before : [];
+  return [...thanks, check.join(" ")].join("\n\n");
+}
+
+/**
  * After the reply: was the step asked? If not, the fixed sentence in the
  * visitor's language, replacing the reply's own closing question if it
  * had one, so the message still asks one thing.
@@ -903,6 +934,16 @@ export function ensureLeadStep(
 ): { reply: string; outcome: LeadStepOutcome } {
   if (!step) return { reply, outcome: "not_needed" };
   const latest = context.visitorMessages[context.visitorMessages.length - 1] ?? "";
+  if (step.item === "contact_check") {
+    // The check alone, or one short thank-you then the check: no new offer
+    // or information (prof-clinic 2026-12-18: "Our packages include a
+    // 5-star hotel… Could you please double-check the number you shared…").
+    const only = checkOnly(reply);
+    if (only !== null) return { reply: only, outcome: only === reply.trim() ? "model_asked" : "trimmed" };
+    const checkLanguage = languageFor(reply, context.visitorMessages, context.chatLanguage);
+    if (!checkLanguage) return { reply, outcome: "skipped_no_language" };
+    return { reply: LEAD_STEP_SENTENCES[checkLanguage].contact_check, outcome: "appended" };
+  }
   if (step.item === "wind_down") {
     const kept = windDownReply(reply, latest);
     // Words, and not the reply just sent: "👍", "👍", "Take care." x4

@@ -20,6 +20,7 @@ import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } fro
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
 import { withoutPhotoMarker } from "./phone-number";
+import { teamLines } from "./team-mentions";
 
 export type ChatTurn = { role: string; content: string };
 
@@ -1005,7 +1006,9 @@ export function buildConversationStateBlock(
   /** No step this turn, and the reply must still end on something they can answer. */
   mustLead = false,
   /** What the visitor has already given: never asked again. */
-  collected: LeadItem[] = []
+  collected: LeadItem[] = [],
+  /** When the team may be named this turn; see lib/team-mentions.ts. Absent: no line. */
+  teamAllowed: { handoff: boolean; closing: boolean } | null = null
 ): string | null {
   const offers = extractPriorOffers(history);
   const impatience = signals
@@ -1199,6 +1202,7 @@ export function buildConversationStateBlock(
   if (leadStep) lines.push(...leadStepLines(leadStep));
   else if (mustLead) lines.push("", LEAD_LINE);
   lines.push(...collectedLines(collected));
+  if (teamAllowed) lines.push(...teamLines(teamAllowed));
 
   // Hesitation. Three outcomes, and which one applies is a fact rather
   // than a judgement call, so it is decided here and stated plainly.

@@ -14,8 +14,10 @@ businesses**: nothing industry-specific in code, prompts or data.
 ## Rules (no exceptions)
 
 1. **Test tenants only.** Scripts talk only to `test-clinic` or
-   `test-realty` (is_test). `prof-clinic` is a real customer: read-only,
-   for diagnosis only.
+   `test-realty` (is_test). `prof-clinic` is the owner's own demo tenant,
+   set up exactly like a real clinic; no real business uses it. Scripts
+   still never run on it, and nothing writes to it unless the owner asks:
+   reading it (diagnosis, counts) is fine.
 2. **No paid model call without an explicit yes.** Before any script or
    check that calls OpenAI, state the number of calls and the estimated
    cost and wait for the owner to approve. Running out of credit takes

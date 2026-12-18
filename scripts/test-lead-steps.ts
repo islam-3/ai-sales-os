@@ -417,7 +417,7 @@ check("in Arabic too", !arStay.includes("duration"));
 // ── The route ───────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "..", "app", "api", "chat", "route.ts"), "utf8").replace(/\r\n/g, "\n");
 check("the route decides the step from the business's own needs and what the lead holds", /const leadStep = nextLeadStep\(\{[\s\S]{0,200}required: requiredLeadItems\(relevantFor\)/.test(route) && /from\("lead_profile"\)\s*\.select\("name, contact_info, qualification_data"\)/.test(route));
-check("hands it to the state block, with the reflection, the lead rule and what is known", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null,\n\s+collected\n\s+\);/.test(route));
+check("hands it to the state block, with the reflection, the lead rule and what is known", /businessFacts,\n\s+leadStep,\n\s+reflection,\n\s+leads && leadStep === null,\n\s+collected,\n\s+teamAllowed\n\s+\);/.test(route));
 check("a re-ask is recorded on the turn, not rewritten", /reasked: reasked\(reply, collected\)/.test(route));
 check("every reply leads until the close, then the name rule, before the leak check", route.indexOf("ensureLeads(beforeLeads") > 0 && route.indexOf("dropName(") > route.indexOf("ensureLeads(beforeLeads") && route.indexOf("dropName(") < route.indexOf("containsInternalState(candidate"));
 check("what they did is on the turn's meta", /leadsOutcome: ledOn\.outcome/.test(route) && /nameDropped: true/.test(route));
