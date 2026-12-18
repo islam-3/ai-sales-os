@@ -53,6 +53,64 @@ workflows, so the health check can reach you.
 
 ---
 
+## 0.1 Changes of 2026-12-16 to 12-18
+
+All merged to `master`, each with free offline tests and a local passive
+and engaged run before the push (receipts in `docs/passive-visitor-2026-12-*.md`).
+
+- **Photo marker is not a phone number.** `[Photo attached: …/<timestamp>-name]`
+  was read as a number and the contact was never asked for (`withoutPhotoMarker`,
+  `lib/phone-number.ts`).
+- **Re-asks.** A timing or understand question for something the visitor
+  already answered is dropped (`withoutReaskedItems`); a question already
+  asked and replied to is dropped (`withoutRepeatedQuestion`). "Understand"
+  now counts as collected once answered (prof-clinic "sam", 12-18). The
+  reply still ends on a next step (`ensureLeadStep`, `ensureLeads`).
+- **Number double-check** is the check alone, or one short thank-you then
+  the check (`checkOnly`, `lib/lead-steps.ts`).
+- **Greeting.** Language follows Accept-Language, then English, then
+  `chat_language` (`lib/greeting-language.ts`). The description line is cut
+  at the last whole sentence that fits 130 characters, never with "…"; if
+  not even the first sentence fits there is no description line
+  (`lib/chat-intro.ts`).
+- **The team is named only for a hand-off or the closing step**
+  (`lib/team-mentions.ts`, `lib/team-rewrite.ts`). A state-block line says
+  "speak as we"; after the reply, team sentences are said as "we" in en,
+  ar, ru, tr, es, zh, ja (verb conjugated, "so that the team can…", "help
+  the team…", pronouns left behind). A sentence no rewrite fits is kept,
+  never dropped: only pure filler goes. A hand-off is allowed when the free
+  answer-gap gate (`shouldJudge`) fires, at most 2 replies per conversation.
+  Replay over 34 receipts: 4.9 mentions a conversation -> 1.1.
+  The fixed sentences in `lead-steps.ts` and `price-next-step.ts` say "we";
+  the closing `next` sentences still name the team on purpose.
+- **Repeated statements** (`lib/said-before.ts`). A sentence that closely
+  matches one of an earlier reply (same words, or the same figures
+  reworded) is dropped, in all seven languages. Never a question, an ask,
+  a number, WhatsApp, the closing, a fixed sentence or the safe fallback;
+  said again when the visitor asks about suitability, price or the same
+  thing. The state block lists what was already said. Found on test-clinic,
+  visitor "Nana", 12-18: the same caveat in four replies, the two-visit
+  process twice. In the last local run the check dropped nothing: the
+  state-block line already steered the model.
+- **CLAUDE.md rule 1:** `prof-clinic` is the owner's demo tenant, set up
+  like a real clinic; scripts still run only on test tenants.
+
+**Open from these changes:**
+
+- **Native review of the fixed sentences before launch.** Every fixed
+  sentence in `LEAD_STEP_SENTENCES`, `PRICE_STEP_SENTENCES`, `LEAD_OFFERS`,
+  `WHATSAPP_SENTENCES` and the greeting strings, in all seven languages,
+  was written and reworded here, not reviewed by a native speaker.
+- **Spanish "Queremos que podamos orientarte"** (from "Queremos que nuestro
+  equipo pueda orientarte"): grammatical but awkward. The rewrite keeps the
+  meaning; a better wording needs a rule of its own.
+- Arabic and Russian plural team subjects ("the doctors will…") are not
+  conjugated; they stay as written (allowed, never dropped).
+- Repeated empathy lines ("we understand two trips are hard") are dropped
+  by the repeated-statement check, by design.
+
+---
+
 ## 1. What is live
 
 Production is serving `c2600ce` plus docs/scripts-only commits on top.
