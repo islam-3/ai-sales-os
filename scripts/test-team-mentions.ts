@@ -76,10 +76,10 @@ check("no hand-off line unless it is allowed", !/cannot answer or decide/.test(b
 check("closing line only on the closing step", !/closing next-step/.test(base) && /closing next-step/.test(teamLines({ handoff: false, closing: true }).join("\n")));
 const route = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
 const state = readFileSync(join(__dirname, "../lib/conversation-state.ts"), "utf8");
-check("the state block carries it", /if \(teamAllowed\) lines\.push\(\.\.\.teamLines\(teamAllowed\)\)/.test(state));
+check("the state block carries it", /if \(teamAllowed\) lines\.push\(\.\.\.teamLines\(teamAllowed\)/.test(state));
 check("a hand-off is allowed by the answer-gap gate (shouldJudge) and at most twice", /handoff:\s+shouldJudge\(signals\) &&[\s\S]{0,200}< MAX_HANDOFF_REPLIES/.test(route) && MAX_HANDOFF_REPLIES === 2);
 check("the closing is the 'next' step, or the quote follow-up", /closing: leadStep\?\.item === "next" \|\| priceStep\.kind === "quote_follows"/.test(route));
-check("the check runs on the shaped reply, before the price and lead steps", route.indexOf("withoutTeamMentions(repeats.reply") > 0 && route.indexOf("withoutTeamMentions(repeats.reply") < route.indexOf("ensurePriceStep(shaped") && route.indexOf("ensurePriceStep(shaped") < route.indexOf("ensureLeadStep(priced.reply"));
+check("the check runs on the shaped reply, before the price and lead steps", route.indexOf("withoutTeamMentions(statements.reply") > 0 && route.indexOf("withoutTeamMentions(statements.reply") < route.indexOf("ensurePriceStep(shaped") && route.indexOf("ensurePriceStep(shaped") < route.indexOf("ensureLeadStep(priced.reply"));
 check("what was removed is recorded on the turn", /teamMentions: \{ dropped: teamChecked\.dropped, rewritten: teamChecked\.rewritten \}/.test(route));
 check("shouldJudge: a question or request gates the hand-off", shouldJudge({ asking_for_information: true, direct_request: false }) && !shouldJudge({ asking_for_information: false, direct_request: false }));
 check("handoffsSoFar counts replies that already handed off, not the closing sentence", handoffsSoFar(["The team will confirm.", "Our packages include a hotel.", "Our team will contact you on the number you gave.", "Our doctors will assess."]) === 2);

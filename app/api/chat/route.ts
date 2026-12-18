@@ -21,6 +21,7 @@ import {
   withoutRepeatedQuestion,
   knownName,
   mustLead,
+  statesNextStep,
   nextLeadStep,
   reflectionDue,
   reflects,
@@ -52,6 +53,7 @@ import {
 import { safeFallbackFor } from "@/lib/safe-fallback";
 import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
+import { withoutRepeatedStatements } from "@/lib/said-before";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
@@ -1036,7 +1038,11 @@ async function handleChat(body: Record<string, unknown>) {
   // The team is named only for a hand-off and the closing step; elsewhere
   // it is "we" or the sentence goes. What is left still ends on a next step
   // (ensureLeadStep, ensureLeads follow).
-  const teamChecked = repeats === null ? null : withoutTeamMentions(repeats.reply, teamAllowed);
+  // A statement an earlier reply already made is not made again (the
+  // two-visit process twice, "we'd need to see your case" four times, Nana,
+  // 2026-12-18); questions, asks, numbers and fixed sentences stay.
+  const statements = repeats === null ? null : withoutRepeatedStatements(repeats.reply, turnsWithLatest);
+  const teamChecked = statements === null ? null : withoutTeamMentions(statements.reply, teamAllowed);
   const shaped = teamChecked === null ? null : teamChecked.reply;
 
   // The price step, if the reply to a price question left it out. Our own
@@ -1079,7 +1085,7 @@ async function handleChat(body: Record<string, unknown>) {
       : ensureWhatsapp(led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
   const beforeLeads = sentTo?.reply ?? led?.reply ?? "";
   const ledOn =
-    led === null || !leads
+    led === null || !(leads || (statements !== null && statements.dropped.length > 0 && !statesNextStep(beforeLeads) && leadStep?.item !== "next" && leadStep?.item !== "wind_down"))
       ? null
       : ensureLeads(beforeLeads, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
   const name = knownName(turnsWithLatest, leadSoFar?.name);
@@ -1177,6 +1183,7 @@ async function handleChat(body: Record<string, unknown>) {
       // dropped from the reply first (withoutReaskedTiming), and noted.
       ...(timingKept !== singleQuestion ? { reaskDropped: true } : {}),
       ...(repeats && repeats.dropped.length ? { repeatedQuestionDropped: repeats.dropped } : {}),
+      ...(statements && statements.dropped.length ? { repeatedStatementsDropped: statements.dropped } : {}),
       ...(teamChecked && (teamChecked.dropped.length || teamChecked.rewritten.length)
         ? { teamMentions: { dropped: teamChecked.dropped, rewritten: teamChecked.rewritten } }
         : {}),

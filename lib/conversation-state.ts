@@ -21,6 +21,7 @@ import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
 import { withoutPhotoMarker } from "./phone-number";
 import { teamLines } from "./team-mentions";
+import { saidLines } from "./said-before";
 
 export type ChatTurn = { role: string; content: string };
 
@@ -1202,7 +1203,7 @@ export function buildConversationStateBlock(
   if (leadStep) lines.push(...leadStepLines(leadStep));
   else if (mustLead) lines.push("", LEAD_LINE);
   lines.push(...collectedLines(collected));
-  if (teamAllowed) lines.push(...teamLines(teamAllowed));
+  if (teamAllowed) lines.push(...teamLines(teamAllowed), ...saidLines(history));
 
   // Hesitation. Three outcomes, and which one applies is a fact rather
   // than a judgement call, so it is decided here and stated plainly.
