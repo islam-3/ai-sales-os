@@ -13,6 +13,7 @@ import {
   collectedItems,
   dropName,
   ensureLeadStep,
+  type LeadStep,
   ensureLeads,
   ensureWhatsapp,
   photoDeferred,
@@ -54,6 +55,7 @@ import { safeFallbackFor } from "@/lib/safe-fallback";
 import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
 import { withoutRepeatedStatements } from "@/lib/said-before";
+import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
@@ -1043,7 +1045,26 @@ async function handleChat(body: Record<string, unknown>) {
   // 2026-12-18); questions, asks, numbers and fixed sentences stay.
   const statements = repeats === null ? null : withoutRepeatedStatements(repeats.reply, turnsWithLatest);
   const teamChecked = statements === null ? null : withoutTeamMentions(statements.reply, teamAllowed);
-  const shaped = teamChecked === null ? null : teamChecked.reply;
+  // The contact comes before the photo, and the photo is asked for as a
+  // photo (Soma, 2026-12-20; Nana, 2026-12-18): an early ask goes and the
+  // contact step takes its place; a document-only ask becomes the fixed
+  // photo sentence.
+  const requiredItems = requiredLeadItems(relevantFor);
+  const photoShaped =
+    teamChecked === null
+      ? null
+      : shapePhotoAsk(teamChecked.reply, {
+          contactOpen: contactOpen(turnsWithLatest, { contact: collected.includes("contact") }, requiredItems),
+          offered: visitorOfferedPhoto(turnsWithLatest),
+          photoRequired: requiredItems.includes("photo"),
+          visitorMessages: [...(history ?? []).filter((row) => row.role === "user").map((row) => row.content), userContent],
+          chatLanguage: tenant.settings.chat_language,
+        });
+  const shaped = photoShaped === null ? null : photoShaped.reply;
+  // An early photo ask removed on a turn with no step of its own: the
+  // number is the step.
+  const effectiveStep: LeadStep =
+    photoShaped?.needContact && (leadStep === null || leadStep.item === "photo") ? { item: "contact", disengaging: false } : leadStep;
 
   // The price step, if the reply to a price question left it out. Our own
   // fixed sentence, so it is added before the leak check below rather
@@ -1067,7 +1088,7 @@ async function handleChat(body: Record<string, unknown>) {
 
   // The lead step, if the reply left it out: our own fixed sentence, in
   // the visitor's language, before the leak check like the price step.
-  const led = priced === null ? null : ensureLeadStep(priced.reply, leadStep, {
+  const led = priced === null ? null : ensureLeadStep(priced.reply, effectiveStep, {
     visitorMessages: visitorSoFar,
     chatLanguage: tenant.settings.chat_language,
     previousReply: [...(history ?? [])].reverse().find((row) => row.role === "assistant")?.content,
@@ -1183,6 +1204,9 @@ async function handleChat(body: Record<string, unknown>) {
       // dropped from the reply first (withoutReaskedTiming), and noted.
       ...(timingKept !== singleQuestion ? { reaskDropped: true } : {}),
       ...(repeats && repeats.dropped.length ? { repeatedQuestionDropped: repeats.dropped } : {}),
+      ...(photoShaped && (photoShaped.dropped.length || photoShaped.replaced.length)
+        ? { photoAskShaped: { dropped: photoShaped.dropped, replaced: photoShaped.replaced } }
+        : {}),
       ...(statements && statements.dropped.length ? { repeatedStatementsDropped: statements.dropped } : {}),
       ...(teamChecked && (teamChecked.dropped.length || teamChecked.rewritten.length)
         ? { teamMentions: { dropped: teamChecked.dropped, rewritten: teamChecked.rewritten } }
