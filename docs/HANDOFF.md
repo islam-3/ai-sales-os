@@ -53,7 +53,7 @@ workflows, so the health check can reach you.
 
 ---
 
-## 0.1 Changes of 2026-12-16 to 12-18
+## 0.1 Changes of 2026-12-16 to 12-20
 
 All merged to `master`, each with free offline tests and a local passive
 and engaged run before the push (receipts in `docs/passive-visitor-2026-12-*.md`).
@@ -94,6 +94,31 @@ and engaged run before the push (receipts in `docs/passive-visitor-2026-12-*.md`
   state-block line already steered the model.
 - **CLAUDE.md rule 1:** `prof-clinic` is the owner's demo tenant, set up
   like a real clinic; scripts still run only on test tenants.
+
+- **Contact before photo; the photo as a photo; WhatsApp only after a
+  deferral** (`lib/photo-order.ts`, 2026-12-20). Found on prof-clinic,
+  visitor "Soma" (10:17), the same on test-clinic "Nana" (12-18) and in a
+  local run (passive reply 6):
+  - *Why the photo came first:* the reply after an answered ask (here the
+    timing) is a pause with no lead step, so the model asks what it likes;
+    `LEAD_ITEM_ORDER` only governs the steps we force. An X-ray named in a
+    caveat ("we'd need to see your X-ray") also counted as the photo
+    asked. Now, while the contact is open (the tenant collects one, none
+    given, not asked twice) a reply may not ask for a photo or document:
+    the ask and the sentence giving its reason go, the contact step takes
+    its place. Not when the visitor sent or offered a photo.
+  - *Why the WhatsApp line came early:* `photoDeferred` read any message
+    after a reply that merely mentioned a photo as a deferral. The photo
+    must now be the reply's last question; the line follows only after
+    that question is answered with something other than a photo, once.
+  - *Why "a recent dental X-ray":* the model's own free-turn ask. A
+    document-only photo ask (no photo/picture word) is replaced with the
+    tenant's fixed photo sentence ("If you can, a photo would help us…"),
+    where the tenant needs photos (`requiredLeadItems`). `ASKS.photo` now
+    also knows рентген, томограф, レントゲン.
+  - Replay over 36 receipts: 7 conversations asked for a photo before
+    the number, 0 after the fix. In the last local run the model followed
+    the state-block line and the post-check did not fire.
 
 **Open from these changes:**
 
