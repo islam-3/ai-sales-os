@@ -15,13 +15,14 @@
 // enough to hear about another service, which details matter for a
 // particular case.
 
-import { collectedLines, LEAD_LINE, leadStepLines, reflectionLines, type LeadItem, type LeadStep } from "./lead-steps";
+import { collectedLines, LEAD_LINE, leadStepLines, reflectionLines, requiredLeadItems, type LeadItem, type LeadStep } from "./lead-steps";
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
 import { withoutPhotoMarker } from "./phone-number";
 import { teamLines } from "./team-mentions";
 import { saidLines } from "./said-before";
+import { contactOpen, photoHoldLines, visitorOfferedPhoto } from "./photo-order";
 
 export type ChatTurn = { role: string; content: string };
 
@@ -1203,7 +1204,11 @@ export function buildConversationStateBlock(
   if (leadStep) lines.push(...leadStepLines(leadStep));
   else if (mustLead) lines.push("", LEAD_LINE);
   lines.push(...collectedLines(collected));
-  if (teamAllowed) lines.push(...teamLines(teamAllowed), ...saidLines(history));
+  if (teamAllowed) lines.push(
+      ...teamLines(teamAllowed),
+      ...saidLines(history),
+      ...photoHoldLines(contactOpen(history, { contact: collected.includes("contact") }, requiredLeadItems(relevantFor)), visitorOfferedPhoto(history))
+    );
 
   // Hesitation. Three outcomes, and which one applies is a fact rather
   // than a judgement call, so it is decided here and stated plainly.

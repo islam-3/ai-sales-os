@@ -51,7 +51,7 @@ export const ASKS: Record<LeadItem, RegExp> = {
   // Generic for any business: the goal, or how the situation affects them.
   understand: /hoping to (achieve|change|get|improve)|hope to (achieve|change|get)|what (would|do) you (most )?(like|want|hope) to (achieve|change|improve)|main thing you|how (is|has) (it|this|that|the [a-z ]{1,30}) (been )?affect|affecting you|what has (that|it|this) been like|matters? (most )?to you|your (main )?goal|يؤثر عليك|أثّر عليك|أثر عليك|تأمل في تحقيق|تأمل أن|هدفك|влияет|повлиял|добиться|чего вам (больше всего )?хочется|最希望|想达到|影响|başarmayı|etkiliyor|etkiledi|umuyorsunuz|conseguir|afectando|afectado|esperas lograr|かなえたい|影響|tell (us|me)\b[^.?!]{0,25}\babout (your|the) (situation|case|story|experience)|about your (situation|case|story)|(sobre|de) (tu|su) (situación|caso|historia)|tu situación|su situación|عن (وضعك|حالتك|وضعكم|حالتكم)|о (вашей )?ситуации|расскажите (нам )?(немного )?о|durumunuz\w* hakkında|(cuéntanos|cuéntame|háblanos|platícanos) (un poco )?(de|sobre) (tu|su) (situación|caso)|(您|你)的(情况|状况|处境)|状況について|ご状況/i,
   timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
-  photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真/i,
+  photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真|рентген|томограф|レントゲン/i,
 };
 
 /** Asking the visitor to double-check a number that looks wrong. */
@@ -92,7 +92,7 @@ export function isBriefAnswer(message: string): boolean {
 
 /** A phone number written by the visitor: seven digits or more, in any script. */
 const PHONE = /\+?\d[\d\s().-]{5,}\d/;
-const hasNumber = (text: string) => PHONE.test(normaliseDigits(withoutPhotoMarker(text)));
+export const hasNumber = (text: string) => PHONE.test(normaliseDigits(withoutPhotoMarker(text)));
 
 const WORDS_TO_SHARE = 10;
 const CJK_CHARS_TO_SHARE = 16;
@@ -807,7 +807,14 @@ export function photoDeferred(history: Turn[]): boolean {
   const lastReply = replies[replies.length - 1] ?? "";
   // The first ask only: a photo mentioned again later is not a new request.
   const askedBefore = replies.slice(0, -1).some((r) => QUESTION.test(r) && ASKS.photo.test(r));
-  return QUESTION.test(lastReply) && ASKS.photo.test(lastReply) && !askedBefore;
+  // The photo is the reply's last question: the visitor's answer to it is
+  // what defers it. A photo named in a caveat ("we'd need to see your
+  // X-ray") with the timing asked after it is not an ask they put off: the
+  // line came with the timing answer "Within 3 months" (prof-clinic,
+  // 2026-12-20).
+  const questions = lastReply.match(/[^.!?。！？؟\n]*[?？؟]/g) ?? [];
+  const lastQuestion = questions[questions.length - 1] ?? "";
+  return ASKS.photo.test(lastQuestion) && !askedBefore;
 }
 
 /**
@@ -879,7 +886,7 @@ export function windDownReply(reply: string, latestVisitorMessage: string): stri
 export const WIND_DOWN_MISREAD = /\bsorry\b|apologi[sz]e|misunderst|leave it (there|here)|عذر|آسف|نعتذر|سوء فهم|извин|прости|не так понял|抱歉|对不起|误会|özür|kusura|yanlış anla|perdón|lo siento|disculp|malentend|申し訳|すみません|誤解/i;
 
 /** The language of a fixed sentence for this visitor. */
-function languageFor(reply: string, visitorMessages: string[], chatLanguage?: string | null): FallbackLanguage | null {
+export function languageFor(reply: string, visitorMessages: string[], chatLanguage?: string | null): FallbackLanguage | null {
   // A passive visitor may have written nothing long enough to read a
   // script from ("ok", "طيب"), so the messages are also read together.
   const together = [visitorMessages.join(" ")];
