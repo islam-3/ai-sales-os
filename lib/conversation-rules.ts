@@ -38,6 +38,7 @@ import {
   withoutOwnLines,
   type LeadItem,
 } from "./lead-steps";
+import { detectHesitation } from "./conversation-state";
 import { hasValidPhone, numberLooksInvalid } from "./phone-number";
 import { contactOpen, documentOnly, photoAskSentences, visitorOfferedPhoto } from "./photo-order";
 import { splitSentences } from "./punctuation";
@@ -147,6 +148,7 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
 
   let closedAt = 0; // reply number of the first reply stating the next step
   const firstAsk: Partial<Record<LeadItem, number>> = {};
+  let contactEarlyOk = false;
   let understandAsks = 0;
   let photoAsks = 0;
   let whatsappLines = 0;
@@ -180,7 +182,12 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     for (const item of asked) {
       // The goal question counts after their need is stated; "what would you like to improve?" in reply 1 is about the business.
       if (item === "understand" && r.n < 2) continue;
-      if (firstAsk[item] === undefined) firstAsk[item] = r.n;
+      if (firstAsk[item] === undefined) {
+        firstAsk[item] = r.n;
+        // Named exception to R2 (docs/conversation-spec.md): contact is asked
+        // early of a visitor who is hesitating or leaving, so the lead is not lost.
+        if (item === "contact" && detectHesitation(hist as never).occurrences > 0) contactEarlyOk = true;
+      }
     }
 
     // R3
@@ -277,6 +284,7 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     for (let j = 0; j < i; j++) {
       const a = firstAsk[ORDER[i]];
       const b = firstAsk[ORDER[j]];
+      if (ORDER[i] === "contact" && contactEarlyOk && (ORDER[j] === "timing" || ORDER[j] === "understand")) continue;
       if (a !== undefined && b !== undefined && a < b) add("R2", a, `${ORDER[i]} asked (reply ${a}) before ${ORDER[j]} (reply ${b})`);
     }
   }

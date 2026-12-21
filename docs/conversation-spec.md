@@ -40,7 +40,7 @@ It reads receipts in `docs/` or Supabase (read-only) and lists each violation by
 ## Notes and open points
 
 - **Manual rules:** R14 (is the known part of a price answered) and R18 (greeting language needs the Accept-Language header, not in a transcript). R13 hand-off justification is also a judgement: the checker marks a team sentence as "review" when the visitor's latest message had a question or a price word.
-- **R2 and hesitation:** when a visitor hesitates, the design asks for contact before timing. The checker reports it as an R2 violation. Decision for the owner: keep the exception and teach the checker, or change the order.
+- **R2 exception (named, decided 2026-12-21): hesitating or leaving visitor.** When the visitor hesitates or is leaving, we ask for contact before the goal and timing questions, so the lead is not lost. In code: `nextLeadStep` ("Someone stepping back without a number"), driven by `hesitationApplies`. The checker does not flag R2 when contact is first asked after a hesitation cue (`detectHesitation`, the same cues as the route). Photo still comes after the number.
 - **R6:** name, number and photo re-asks are only recorded in the state block, not removed by code.
 - **R4:** two lead items in one question (name and contact and photo) is a prompt behaviour, not code.
 - **R19:** a convention, not enforced. The scan lists industry words in non-comment code lines, so some hits are examples in prompts. Review them by hand.
