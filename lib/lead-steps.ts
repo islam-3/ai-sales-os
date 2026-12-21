@@ -812,9 +812,32 @@ export function photoDeferred(history: Turn[]): boolean {
   // X-ray") with the timing asked after it is not an ask they put off: the
   // line came with the timing answer "Within 3 months" (prof-clinic,
   // 2026-12-20).
-  const questions = lastReply.match(/[^.!?。！？؟\n]*[?？؟]/g) ?? [];
+  return photoAskedIn(lastReply) && !askedBefore;
+}
+
+/** "share", "send", "upload" and "attach", in the languages the fixed sentences cover. */
+const SHARE_VERB = /\b(?:share|send|upload|attach|provide|show)\b|مشاركة|ارسال|إرسال|ترسل|تشارك|поделит|отправ|присл|загруз|分享|发送|发给|上传|paylaş|gönder|yükle|compart|envi|sube|共有|送って|送信|アップロード/i;
+/** A sentence that says what we need to see, not what we ask them to send. */
+const SEEN_CAVEAT = /\b(?:need|needs|have|has|must) to see\b|\bbefore (?:we|i|the team) can\b|\bwithout seeing\b/i;
+
+/**
+ * Whether this reply asks for a photo. Its last question names one; or it
+ * ends on a request to share or send something and an earlier sentence of
+ * the same reply names the photo or document, as a wish and not as a
+ * caveat: "A photo would help us give you a more accurate answer. Could you
+ * share one of your teeth and gums?" (engaged run, 2026-12-21, reply 9).
+ * "We'd need to see your X-ray before we can say what's suitable. Roughly
+ * when would you like to come?" is a caveat followed by another question,
+ * and stays no ask.
+ */
+export function photoAskedIn(reply: string): boolean {
+  const text = withoutOwnLines(reply).trim();
+  const questions = text.match(/[^.!?。！？؟\n]*[?？؟]/g) ?? [];
   const lastQuestion = questions[questions.length - 1] ?? "";
-  return ASKS.photo.test(lastQuestion) && !askedBefore;
+  if (ASKS.photo.test(lastQuestion)) return true;
+  if (!lastQuestion || !/[?？؟]["')\]”’»]*$/.test(text) || !SHARE_VERB.test(lastQuestion)) return false;
+  const others = text.match(/[^.!?。！？؟\n]+[.!?。！？؟]*/g) ?? [];
+  return others.some((x) => x.trim() !== lastQuestion.trim() && ASKS.photo.test(x) && !SEEN_CAVEAT.test(x));
 }
 
 /**

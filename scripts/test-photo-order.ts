@@ -9,7 +9,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ensureLeadStep, ensureWhatsapp, LEAD_STEP_SENTENCES, photoDeferred, WHATSAPP_SENTENCES, type LeadItem } from "../lib/lead-steps";
+import { ensureLeadStep, ensureWhatsapp, LEAD_STEP_SENTENCES, photoAskedIn, photoDeferred, WHATSAPP_SENTENCES, type LeadItem } from "../lib/lead-steps";
 import { contactOpen, photoAskSentences, photoHoldLines, shapePhotoAsk, visitorOfferedPhoto } from "../lib/photo-order";
 
 let bad = 0;
@@ -124,6 +124,12 @@ for (const [lang, q, no] of [
   ["ja", "ありがとうございます。歯の写真を共有していただけますか？", "後で"],
 ] as const) check(`${lang}: photo asked, "${no}": deferred`, photoDeferred([...askedPhoto(q), V(no)]));
 check("the photo named in a caveat, timing asked last, answered: not deferred", !photoDeferred([...askedPhoto("We'd need to see your X-ray before we can say what's suitable. Roughly when would you like to come?"), V("Within 3 months")]));
+const ENGAGED9 = "Thank you. A photo would help us give you a more accurate answer about your case. Could you share one of your teeth and gums?";
+check("engaged reply 9: a photo named in one sentence, a share request ending the reply, is an ask", photoAskedIn(ENGAGED9));
+check("engaged reply 9 then \"I'll send it on WhatsApp later\": deferred", photoDeferred([...askedPhoto(ENGAGED9), V("I'll send it on WhatsApp later")]));
+check("a caveat, then a share request about something else: no ask", !photoAskedIn("We'd need to see your case first. Could you share your budget?"));
+check("a photo statement with a closing question that is not a request: no ask", !photoAskedIn("A photo helps us a lot. Roughly when would you like to come?"));
+check("a photo named, the reply ends on a statement: no ask", !photoAskedIn("A photo would help us. You can share one here."));
 check("the first photo ask itself: not deferred (no answer yet)", !photoDeferred(askedPhoto("Could you share a photo?")));
 check("a photo that arrived: not deferred", !photoDeferred([...askedPhoto("Could you share a photo?"), V("[Photo attached: a/1-b.jpg]")]));
 for (const [lang, s] of Object.entries(WHATSAPP_SENTENCES)) void lang, void s;

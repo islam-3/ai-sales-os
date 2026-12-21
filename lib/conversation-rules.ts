@@ -187,6 +187,8 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
         // Named exception to R2 (docs/conversation-spec.md): contact is asked
         // early of a visitor who is hesitating or leaving, so the lead is not lost.
         if (item === "contact" && detectHesitation(hist as never).occurrences > 0) contactEarlyOk = true;
+        // Second named exception: the next step after a price question is the contact.
+        if (item === "contact" && userTexts(hist).some((m) => ASKS_PRICE.test(m))) contactEarlyOk = true;
       }
     }
 
