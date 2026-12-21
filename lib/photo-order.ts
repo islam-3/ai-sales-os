@@ -36,10 +36,15 @@ const PHOTO_WORD = new RegExp(
   "iu"
 );
 
-/** A request to send or share something: a statement can ask too ("please send us…"). */
+/**
+ * A request to send or share something: a statement can ask too ("please
+ * send us…"). Not "we'd need to see your X-ray": that is the safety caveat,
+ * which stays (and was dropped by this check when written with a straight
+ * apostrophe).
+ */
 const REQUEST = new RegExp(
   [
-    "(?:could|can|would|may|will) you (?:please )?(?:share|send|upload|provide|attach|show)|please (?:share|send|upload|attach)|(?:share|send|upload|attach|provide) (?:us |me )?(?:a|an|your|the|one|some)\\b|(?:i|we)(?:'d| would)? (?:need|like|love|want) (?:you )?to (?:see|have)|(?:feel free to|you can|you may) (?:share|send|upload)",
+    "(?:could|can|would|may|will) you (?:please )?(?:share|send|upload|provide|attach|show)|please (?:share|send|upload|attach)|(?:share|send|upload|attach|provide) (?:us |me )?(?:a|an|your|the|one|some)\\b|(?:feel free to|you can|you may) (?:share|send|upload)",
     "يمكنك (?:مشاركة|إرسال|ارسال|رفع)|هل يمكن|يرجى (?:إرسال|مشاركة|ارسال)|أرسل|ارسل|شارك|أرفق",
     "(?:можете|могли бы) (?:ли )?(?:поделиться|отправить|прислать)|поделитесь|пришлите|отправьте|загрузите",
     "paylaşabilir misiniz|gönderebilir misiniz|paylaşır mısınız|gönderir misiniz|paylaşın|gönderin|yükleyin",

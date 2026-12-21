@@ -106,6 +106,7 @@ check("the X-ray ask is dropped and the contact step takes its place", s14.needC
 const step = ensureLeadStep(s14.reply, { item: "contact", disengaging: false }, { visitorMessages: before14.filter((t) => t.role === "user").map((t) => t.content), chatLanguage: "en" });
 check("the reply then asks for the number, with the country code", step.reply.endsWith(LEAD_STEP_SENTENCES.en.contact) && /Thank you, Soma/.test(step.reply), step.reply);
 check("reply 12 named the X-ray in a caveat, not as an ask: untouched", photoAskSentences(SOMA[12].content).length === 0 && shape(SOMA[12].content, SOMA.slice(0, 12)).reply === SOMA[12].content);
+check("a caveat with a straight apostrophe is not an ask either, and survives while the number is open", photoAskSentences("We'd need to see your X-ray before we can say what's suitable. Roughly when would you like to come?").length === 0 && shape("We'd need to see your X-ray before we can say what's suitable. Roughly when would you like to come?", before14).dropped.length === 0);
 check("the WhatsApp line is not due after that turn (the photo was not what was put off)", !photoDeferred(before14));
 
 // ── The WhatsApp line comes after the photo is put off ──────────────
