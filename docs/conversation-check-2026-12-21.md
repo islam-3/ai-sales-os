@@ -86,3 +86,9 @@ Cost per reply for long conversations: $0.00513 to $0.00624 (+22%).
 `chat_reply` cache read fell 2587 to 1888 tokens per call, cache write rose 3135 to 3928 (writes cost $1.25/M, reads $0.05/M). Total input per reply is about the same (5722 to 5816). Most of the rise is cache behaviour, partly traffic pattern (cache expiry between visits).
 
 **What the new state-block lines added** (estimate at about 4 characters per token, not measured): team lines about 112 tokens (178 with hand-off allowed), said-before lines 79 tokens after 4 turns up to about 170 by turn 12 to 20 (capped at 6 lines), photo-hold lines about 34 tokens while the number is open. About 250 to 320 tokens per reply after turn 4, at the cache-write rate about +$0.0003 to $0.0004 per reply. That is at most about a third of the measured +$0.00098 per `chat_reply` call. The rest comes from cache hit rate and history size, which this data cannot separate.
+
+## F. Follow-up, 2026-12-21 (later)
+
+- **R2 exception for hesitating visitors:** named in the spec and no longer flagged. The 9 R2 hits since 12-19 that remain are not hesitation: the visitor asked the price early (reply 2) and the price step's next step asked for the contact (reply 3), or the order was name, goal, contact, timing (reply 4/5). Decision for the owner: is "contact as the next step after a price question" a second named exception?
+- **R17:** the live hit since 12-19 was a checker error, not a conversation error (see below). With the fix the live R17 count is 0 (it was 3).
+- **Local pair (rule 3):** passive passed every bar ($0.0975); engaged failed one bar, "WhatsApp number given once after the photo is deferred" ($0.0975). Receipts: `docs/passive-visitor-2026-12-21-passive.md`, `docs/passive-visitor-2026-12-21-engaged.md`. The checker found nothing new in either (only the passive's R2).

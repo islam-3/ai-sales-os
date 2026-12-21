@@ -270,7 +270,10 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
 
     // R17
     const visitorScript = detectScript(userTexts(hist));
-    const replyScript = detectScript([bare]);
+    // Latin letters in a business or product name must not outweigh a short
+    // reply in another script (a Chinese reply naming the business, 2026-12-20).
+    const replyScript =
+      visitorScript && visitorScript !== "latin" && detectScript([bare.replace(/[A-Za-z]+/g, " ")]) === visitorScript ? visitorScript : detectScript([bare]);
     if (visitorScript && replyScript && visitorScript !== replyScript) add("R17", r.n, `visitor writes ${visitorScript}, reply is ${replyScript}`);
     else if (visitorScript === "latin" && replyScript === "latin") {
       const v = latinLanguageOf(userTexts(hist).join(" "));

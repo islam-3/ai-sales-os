@@ -90,6 +90,7 @@ check("R15: an apology after the closing and a short 'no'", has([GREETING, V("hi
 check("R16: the next step stated twice", has([GREETING, V("hi"), A("Our team will contact you on the number you gave."), V("ok"), A("Our team will contact you soon, on that number.")], "R16", 2));
 check("R16: a long reply to a short answer after the closing", has([GREETING, V("hi"), A("Our team will contact you on the number you gave."), V("ok"), A("You are very welcome and thank you for choosing us today. We are so glad you took the time to speak with us and we hope that everything goes very well for you in the weeks to come. Please do come back whenever you like.")], "R16", 2));
 check("R17: an Arabic visitor, an English reply", has([GREETING, V("مرحبا، أريد زراعة الأسنان"), A("Welcome! What would you like to improve about your smile?")], "R17", 1));
+check("R17: a Chinese reply that names the business in Latin letters is Chinese", !has([GREETING, V("你好，我想了解种植牙"), A("您好！在 TEST — Prof Clinic (automated runs)，我们使用 Implant Swiss 种植体，帮助患者修复缺失的牙齿。您目前缺失了几颗牙齿呢？")], "R17"));
 check("R17: a Turkish visitor, a Turkish reply", !has([GREETING, V("Merhaba, implant hakkında bilgi almak istiyorum"), A("Merhaba! Gülüşünüzde neyi iyileştirmek istersiniz?")], "R17"));
 
 console.log("R19 and R20");
