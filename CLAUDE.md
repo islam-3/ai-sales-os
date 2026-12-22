@@ -42,6 +42,8 @@ businesses**: nothing industry-specific in code, prompts or data.
    `.env.local`. In cloud sessions keys come from the environment's
    network secrets.
 9. **Fix small errors without changing what works.** Keep diffs narrow.
+   Before pushing to any branch, run `npm run build` (lint included) and fix
+   every error; `tsc` alone is not enough.
 10. Code, comments, data and docs are in English. The assistant replies to
     visitors in their own language.
 

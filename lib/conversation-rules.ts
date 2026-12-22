@@ -42,7 +42,6 @@ import {
   withoutOwnLines,
   type LeadItem,
 } from "./lead-steps";
-import { detectHesitation } from "./conversation-state";
 import { hasValidPhone, numberLooksInvalid } from "./phone-number";
 import { contactOpen, documentOnly, photoAskSentences, visitorOfferedPhoto } from "./photo-order";
 import { splitSentences } from "./punctuation";
@@ -135,7 +134,6 @@ function itemsAsked(reply: string): LeadItem[] {
   return out;
 }
 
-const ORDER: LeadItem[] = ["name", "understand", "timing", "contact", "photo"];
 
 export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean } = {}): Violation[] {
   const out: Violation[] = [];
