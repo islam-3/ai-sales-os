@@ -53,6 +53,19 @@ workflows, so the health check can reach you.
 
 ---
 
+## 0.4 dropName before ";" and ":" (2026-12-22)
+
+Merged to `master` (`9f4991e`). `dropName` now also removes a name before
+`;`, `:`, `；`, `：` ("Sizi anlıyoruz Mehmet;"), the closed R8 gap of
+section 0.3; 18 tests in all 7 languages (`scripts/test-conversation-fixes.ts`),
+12 of them fail without the fix. Local pair $0.0476 + $0.0255, every bar
+met, checker clean. Smoke test passed, 8 sessions, **$0.1571** (the one
+before: $0.1560). New measured costs are in CLAUDE.md rule 3 and README
+"Cost per conversation": pair about $0.07, smoke test about $0.157,
+conversation about $0.022.
+
+---
+
 ## 0.3 Cache layout in production (2026-12-22)
 
 Merged to `master` (`e9065bb`). The reply request now sends the static
@@ -63,8 +76,7 @@ $0.066; 15 personas $1.2711 -> $0.3319; chat reply $0.0064 -> $0.0010;
 cache reads 90% of input tokens (before 8%); smoke test **$0.1560**
 against $0.5389 and $0.5417 before. Checker: no new violations (R8 1,
 R13 4 justified). Receipts and tables: `docs/cache-layout-2026-12-22.md`.
-- **Open:** `dropName` misses a name before `;` (persona 10, Turkish,
-  "Sizi anlıyoruz Mehmet;"). Small fix, awaits the owner.
+- `dropName` missed a name before `;` (persona 10, Turkish): fixed in 0.4.
 - A cold cache (first call after about an hour idle) writes the static
   prompt once, about $0.007.
 - Roll back by reverting `e9065bb`'s `lib/reply-openai.ts` change.

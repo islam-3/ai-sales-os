@@ -105,6 +105,32 @@ Before changing any detector that reads text, measure it across all six.
 
 ## Cost per conversation
 
+### Since 2026-12-22 (cache layout, `e9065bb`)
+
+**About 2.2 cents** per conversation of 11.4 turns (mean of the 15
+scripted personas, test tenants, `docs/persona-suite-2026-12-22-c.md`,
+$0.3319 for 171 turns), **0.19 cents per turn**. The reply is sent as
+the static prompt (instructions) plus one developer message at the end
+holding the retrieved context and the per-turn state, so about 90% of the
+input tokens are read from OpenAI's cache. Measured per call:
+
+| Call | Calls | Each | Per conversation |
+|---|---|---|---|
+| reply | 171 | $0.000955 | $0.01089 |
+| lead extraction | 171 | $0.000885 | $0.01009 |
+| classifier (visitor signals) | 164 | $0.000064 | $0.00070 |
+| coverage | 78 | $0.000085 | $0.00044 |
+| business facts query | 171 | $0.000001 | negligible |
+| | | | **$0.0221** |
+
+Other measures the same day: the passive case (21 turns) $0.040-0.048,
+the engaged case (13 turns) $0.026, the CI smoke test (8 conversations)
+$0.156-0.157. The figures below are the 2026-11-20 measurement, before
+the layout; the reply was $0.0035 a call then, $0.00096 now. A cold cache
+(first call after about an hour idle) writes the static prompt once,
+about $0.007. Details: `docs/cache-layout-2026-12-22.md`.
+
+
 **2.84 cents** at 6.28 visitor turns, test-clinic, on OpenAI since
 2026-11-20 (f41ebdc). Measured from the post-deploy smoke run: 6
 conversations of 7 turns, 174 usage rows, every one OpenAI, $0.0315

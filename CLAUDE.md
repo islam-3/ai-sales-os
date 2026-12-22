@@ -24,11 +24,14 @@ businesses**: nothing industry-specific in code, prompts or data.
    production chat down.
 3. **Any change to lead-step / conversation-flow logic** gets a local run
    of both the passive and engaged cases (`scripts/measure-passive-visitor.ts`,
-   $0.18-0.21 measured, 2 conversations) before pushing, even for small
+   $0.066-0.073 measured, 2 conversations, 2 runs on 2026-12-22 after the
+   cache layout; $0.18-0.21 before it) before pushing, even for small
    fixes. Production pushes that change app/, lib/, components/, public/ or
-   supabase/ trigger the CI smoke test: 8 conversations, $0.42-0.54 measured
-   (4 runs, 2026-12-15 to 12-17; usually ~$0.47). Anything else is skipped
-   by the workflow for free, docs-only pushes included.
+   supabase/ trigger the CI smoke test: 8 conversations, $0.156-0.157
+   measured (2 runs, 2026-12-22; $0.42-0.54 in the 4 runs of 12-15 to
+   12-17, before the cache layout). Anything else is skipped by the
+   workflow for free, docs-only pushes included. A cold cache (the first
+   call after about an hour idle) adds about $0.007 once.
 4. **Code over prompt wording.** Behaviour is enforced by the per-turn
    state block and post-reply checks, not by rewording prompts. Measure,
    don't reason; put the receipt in `docs/` under a matching name.
