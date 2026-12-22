@@ -53,6 +53,24 @@ workflows, so the health check can reach you.
 
 ---
 
+## 0.3 Cache layout in production (2026-12-22)
+
+Merged to `master` (`e9065bb`). The reply request now sends the static
+prompt as the instructions and the retrieved context plus the state block
+as one `developer` message after the conversation (`lib/reply-openai.ts`).
+Post-reply checks unchanged. Measured on the same cases: pair $0.200 ->
+$0.066; 15 personas $1.2711 -> $0.3319; chat reply $0.0064 -> $0.0010;
+cache reads 90% of input tokens (before 8%); smoke test **$0.1560**
+against $0.5389 and $0.5417 before. Checker: no new violations (R8 1,
+R13 4 justified). Receipts and tables: `docs/cache-layout-2026-12-22.md`.
+- **Open:** `dropName` misses a name before `;` (persona 10, Turkish,
+  "Sizi anlıyoruz Mehmet;"). Small fix, awaits the owner.
+- A cold cache (first call after about an hour idle) writes the static
+  prompt once, about $0.007.
+- Roll back by reverting `e9065bb`'s `lib/reply-openai.ts` change.
+
+---
+
 ## 0.2 Round of 2026-12-21 to 12-22: conversation spec, checker, persona suite, fixes
 
 Merged to `master` (`ef63d45`; smoke test passed, 8 sessions, $0.5389).
@@ -83,16 +101,14 @@ Merged to `master` (`ef63d45`; smoke test passed, 8 sessions, $0.5389).
   CLAUDE.md rule 9 now says: run `npm run build` (lint included) before
   pushing to any branch. Merge only after the Vercel preview succeeds.
 - **Cache (`docs/cache-analysis-2026-12-21.md`, `docs/cache-experiment-2026-12-22.md`).**
-  Production today reads the cache in about 8% of replies, because the
+  Until 2026-12-22 production read the cache in about 8% of replies, because the
   instructions text changes every turn and a shared start is not read on its
   own. Experiment on `claude/cache-layout-experiment` (static prompt as
   instructions, the rest as a later message): 11 of 12 calls hit, 84% of
   input tokens read, chat reply about $0.0015 against $0.0067 (-78%); the
-  checker found nothing in 12 replies. **Not in production.** Open: whether
-  the state block is followed as firmly as a `developer` message; needs both
-  local bars, the 15 personas and the smoke test in its own round.
+  checker found nothing in 12 replies. In production since `e9065bb` (section 0.3).
 - **Open:** R19 classification (`docs/r19-classification-2026-12-21.md`)
-  waits for a separate round; the cache layout change waits for the owner.
+  waits for a separate round; the cache layout is done (0.3).
 
 ---
 
