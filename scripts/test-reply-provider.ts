@@ -73,8 +73,8 @@ const req = toOpenAIReplyRequest(blocks, [
   { role: "user", content: "كم السعر؟" },
 ]);
 check(
-  "instructions are the system blocks joined with no added separator",
-  req.instructions === "IDENTITY AND KNOWLEDGE\n\nRETRIEVED\n\n<state>\nturn 3\n</state>",
+  "instructions are the first (static) block alone",
+  req.instructions === "IDENTITY AND KNOWLEDGE",
   JSON.stringify(req.instructions)
 );
 check(
@@ -82,7 +82,12 @@ check(
   JSON.stringify(req.input) === JSON.stringify([
     { role: "assistant", content: "مرحباً!" },
     { role: "user", content: "كم السعر؟" },
+    { role: "developer", content: "RETRIEVED\n\n<state>\nturn 3\n</state>" },
   ])
+);
+check(
+  "with one block there is no developer message",
+  JSON.stringify(toOpenAIReplyRequest([blocks[0]], [{ role: "user", content: "x" }]).input) === JSON.stringify([{ role: "user", content: "x" }])
 );
 let threw = false;
 try {

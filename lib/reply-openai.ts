@@ -7,15 +7,25 @@
 // safe fallback sentence.
 //
 // ── How the request is built ─────────────────────────────────────────
-//   system blocks       -> instructions, concatenated with NO separator,
-//                          because the blocks already carry their own
-//                          leading "\n\n" (see route.ts).
+//   first system block  -> instructions: the tenant's static prompt and
+//                          knowledge, the same text every turn.
+//   later system blocks -> ONE developer message at the END of input,
+//                          after the conversation: the retrieved context
+//                          and the per-turn state block, joined with no
+//                          separator (they carry their own leading
+//                          "\n\n", see route.ts), trimmed.
 //   messages            -> input, same roles, same text
-//   caching             -> automatic: OpenAI caches the longest stable
-//                          prefix above 1,024 tokens; the stable part of
-//                          the prompt comes first and the per-turn state
-//                          block last. prompt_cache_key keeps one
-//                          tenant's requests together.
+//   caching             -> automatic: OpenAI caches the longest identical
+//                          prefix above 1,024 tokens, and it reads a
+//                          prefix only when that text is the same. With
+//                          the changing text at the very end, the static
+//                          prompt and the history before the new message
+//                          are read every turn (measured 2026-12-22:
+//                          11 of 12 calls hit, against 1 of 12 when the
+//                          state block sat inside the instructions;
+//                          docs/cache-experiment-2026-12-22.md).
+//                          prompt_cache_key keeps one tenant's requests
+//                          together.
 //   reasoning effort    -> "none": reasoning tokens would be billed as
 //                          output, and the reply was measured without.
 //   max_output_tokens   -> 1024
@@ -28,7 +38,7 @@ import type { TokenCounts } from "./ai-pricing";
 
 export type OpenAIReplyRequest = {
   instructions: string;
-  input: { role: "user" | "assistant"; content: string }[];
+  input: { role: "user" | "assistant" | "developer"; content: string }[];
 };
 
 /**
@@ -44,9 +54,10 @@ export function toOpenAIReplyRequest(
   systemBlocks: PromptBlock[],
   messages: ChatMessage[]
 ): OpenAIReplyRequest {
+  const tail = systemBlocks.slice(1).map((b) => b.text).join("").trim();
   return {
-    instructions: systemBlocks.map((b) => b.text).join(""),
-    input: messages.map((m) => {
+    instructions: systemBlocks[0]?.text ?? "",
+    input: [...messages.map((m): { role: "user" | "assistant"; content: string } => {
       if (typeof m.content !== "string") {
         // Every message the route builds is plain text. A content-block
         // message here would mean something changed upstream, and
@@ -59,7 +70,7 @@ export function toOpenAIReplyRequest(
         throw new Error(`reply-openai: unmapped role "${m.role}"`);
       }
       return { role: m.role, content: m.content };
-    }),
+    }), ...(tail ? [{ role: "developer" as const, content: tail }] : [])],
   };
 }
 
