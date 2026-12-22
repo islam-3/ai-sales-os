@@ -60,13 +60,9 @@ for (const lang of FALLBACK_LANGUAGES) {
   for (const variant of ["case", "details"] as const) {
     const sentence = PRICE_STEP_SENTENCES[lang][variant];
     check(`${lang} ${variant}: exactly one question, at the end`, (sentence.match(/[?؟？]/g) ?? []).length === 1 && /[?؟？]$/.test(sentence), sentence);
-    check(`${lang} ${variant}: asks for the WhatsApp number`, /WhatsApp|واتساب/.test(sentence));
+    // Decided 2026-12-21: a price answer is followed by one light question; the number and the photo come later.
+    check(`${lang} ${variant}: asks for no number and no photo`, !/WhatsApp|واتساب/.test(sentence) && !PHOTO_WORD[lang].test(sentence), sentence);
   }
-  check(`${lang}: the two variants differ`, PRICE_STEP_SENTENCES[lang].case !== PRICE_STEP_SENTENCES[lang].details);
-  // Checked on the source strings, not on how a table renders them:
-  // right-to-left text has already appeared swapped between columns once.
-  check(`${lang}: the photo variant asks for a photo`, PHOTO_WORD[lang].test(PRICE_STEP_SENTENCES[lang].case), PRICE_STEP_SENTENCES[lang].case);
-  check(`${lang}: the details variant does not`, !PHOTO_WORD[lang].test(PRICE_STEP_SENTENCES[lang].details), PRICE_STEP_SENTENCES[lang].details);
 }
 // Modern Standard Arabic: none of the colloquial forms the dialect judge
 // flagged in the reply experiment, nor the common ones beside them.
@@ -111,9 +107,11 @@ check("the industry check does catch an industry word", Boolean(industryWord("at
 console.log("\n--- the state-block lines ---");
 check("no line when there is no step", priceStepLines({ kind: "none" }, false).length === 0);
 const caseLine = priceStepLines({ kind: "case_and_contact" }, false).join(" ");
-check("case and contact: asks to attach a photo here, and for name and WhatsApp", /attach a photo/.test(caseLine) && /name and WhatsApp number/.test(caseLine));
+check("case and contact: one light question, no number and no photo in this reply", /light question/.test(caseLine) && /Do not ask for a phone number, a WhatsApp number or a photo/.test(caseLine));
+check("the follow-up is what they look for, or the name", /what they are looking for/.test(priceStepLines({ kind: "case_and_contact", follow: "need" }, false).join(" ")) && /their name/.test(priceStepLines({ kind: "case_and_contact", follow: "name" }, false).join(" ")));
+check("the follow-up is decided from what is known", decidePriceStep({ ...base, needKnown: false, nameKnown: false }).kind === "case_and_contact" && (decidePriceStep({ ...base, needKnown: false }) as { follow?: string }).follow === "need" && (decidePriceStep({ ...base, needKnown: true, nameKnown: false }) as { follow?: string }).follow === "name" && (decidePriceStep({ ...base, needKnown: true, nameKnown: true }) as { follow?: string }).follow === null);
 const detailsLine = priceStepLines({ kind: "details_and_contact" }, false).join(" ");
-check("details and contact: asks what they need, and for name and WhatsApp, and no photo", /what they need/.test(detailsLine) && /name and WhatsApp number/.test(detailsLine) && !/photo/.test(detailsLine));
+check("details and contact: asks what they need, and no number", /what they need/.test(detailsLine) && /Do not ask for a phone number/.test(detailsLine));
 check("every step forbids an invented price", kinds.filter((k) => k !== "none").every((k) => /never invent/.test(priceStepLines({ kind: k } as PriceStep, false).join(" "))));
 check("impatient: the step is a statement, not a question", /not a question/.test(priceStepLines({ kind: "case_and_contact" }, true).join(" ")));
 check("quote follows: asks for nothing", /Ask for nothing else/.test(priceStepLines({ kind: "quote_follows" }, false).join(" ")));
@@ -131,7 +129,7 @@ const DEAD_ENDS: [string, string[], string | null, string][] = [
 ];
 for (const [lang, visitor, chatLanguage, reply] of DEAD_ENDS) {
   const out = ensurePriceStep(reply, { kind: "case_and_contact" }, { impatient: false, visitorMessages: visitor, chatLanguage });
-  const expected = PRICE_STEP_SENTENCES[lang as keyof typeof PRICE_STEP_SENTENCES].case;
+  const expected = PRICE_STEP_SENTENCES[lang as keyof typeof PRICE_STEP_SENTENCES].details;
   check(`${lang}: appended in ${lang}`, out.outcome === "appended" && out.reply.endsWith(expected), out.reply.slice(-80));
   check(`${lang}: the model's own words are kept`, out.reply.startsWith(reply));
 }

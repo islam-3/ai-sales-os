@@ -10,7 +10,15 @@ import { keepAlive } from "@/lib/keep-alive";
 import { formatEntryForPrompt } from "@/lib/knowledge-base";
 import { buildConversationStateBlock, detectHesitation, hasContactDetails, hesitationApplies, isNearingClose } from "@/lib/conversation-state";
 import {
+  ASKS,
   collectedItems,
+  ensureHesitationDoor,
+  ensureReachUs,
+  numberRefused,
+  onceWhatsapp,
+  photoPutOff,
+  withoutContactAsks,
+  withoutPhotoMentions,
   dropName,
   ensureLeadStep,
   type LeadStep,
@@ -863,12 +871,19 @@ async function handleChat(body: Record<string, unknown>) {
   // cannot disagree. Whether the step asks to SEE the case comes from this
   // business's own material (the "photos" coverage dimension), never from
   // an industry.
+  const earlyCollected = collectedItems(turnsWithLatest, {
+    name: Boolean(leadSoFar?.name),
+    contact: Boolean(leadSoFar?.contact_info) || hasContactDetails(turnsWithLatest),
+    photoSent: hasPhoto || turnsWithLatest.some((t) => t.role === "user" && t.content.includes("[Photo attached:")),
+  });
   const priceStep = decidePriceStep({
     asksAboutPrice: signals.asks_about_price,
     hesitating,
     contactKnown: hasContactDetails(turnsWithLatest),
     caseSeen: turnsWithLatest.some((t) => t.role === "user" && t.content.includes("[Photo attached:")),
     seeingTheCaseApplies: relevantFor.has("photos"),
+    needKnown: earlyCollected.includes("understand"),
+    nameKnown: earlyCollected.includes("name"),
   });
 
   // The next lead detail to ask for, decided here (lib/lead-steps.ts):
@@ -1036,7 +1051,25 @@ async function handleChat(body: Record<string, unknown>) {
   // What is left still ends on a next step: ensureLeadStep and ensureLeads
   // follow, as for any reply with no question.
   const timingKept = singleQuestion === null ? null : withoutReaskedItems(singleQuestion, collected);
-  const repeats = timingKept === null ? null : withoutRepeatedQuestion(timingKept, turnsWithLatest, leadStep);
+  // Asks that are closed are not made, in any sentence: the number once it
+  // was refused, in the first reply and while a price question is answered
+  // (the number comes later, one ask at a time), and the photo once it was
+  // put off, unless the visitor brings it up (docs/conversation-spec.md R1,
+  // R9, R12). Our own fixed lines are added after this.
+  const refusedNumber = numberRefused(turnsWithLatest);
+  const firstReply = turnsWithLatest.filter((t) => t.role === "user").length < 2;
+  const priceFirst = priceStep.kind === "case_and_contact" || priceStep.kind === "details_and_contact";
+  const photoClosed = photoPutOff(turnsWithLatest) && !ASKS.photo.test(userContent);
+  const closedAsks =
+    timingKept === null
+      ? null
+      : (() => {
+          let r = timingKept;
+          if (refusedNumber || firstReply || priceFirst) r = withoutContactAsks(r);
+          if (photoClosed) r = withoutPhotoMentions(r);
+          return r;
+        })();
+  const repeats = closedAsks === null ? null : withoutRepeatedQuestion(closedAsks, turnsWithLatest, leadStep);
   // The team is named only for a hand-off and the closing step; elsewhere
   // it is "we" or the sentence goes. What is left still ends on a next step
   // (ensureLeadStep, ensureLeads follow).
@@ -1064,7 +1097,13 @@ async function handleChat(body: Record<string, unknown>) {
   // An early photo ask removed on a turn with no step of its own: the
   // number is the step.
   const effectiveStep: LeadStep =
-    photoShaped?.needContact && (leadStep === null || leadStep.item === "photo") ? { item: "contact", disengaging: false } : leadStep;
+    priceFirst && "follow" in priceStep && priceStep.follow === "name"
+      ? { item: "name", disengaging: false }
+      : priceFirst
+        ? leadStep
+        : photoShaped?.needContact && (leadStep === null || leadStep.item === "photo") && !refusedNumber
+          ? { item: "contact", disengaging: false }
+          : leadStep;
 
   // The price step, if the reply to a price question left it out. Our own
   // fixed sentence, so it is added before the leak check below rather
@@ -1104,14 +1143,24 @@ async function handleChat(body: Record<string, unknown>) {
     led === null || !photoDeferred(turnsWithLatest)
       ? null
       : ensureWhatsapp(led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
-  const beforeLeads = sentTo?.reply ?? led?.reply ?? "";
+  const reachedUs =
+    led === null || !refusedNumber
+      ? null
+      : ensureReachUs(sentTo?.reply ?? led.reply, tenant.settings.contact?.whatsapp, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
+  const beforeLeads = reachedUs?.reply ?? sentTo?.reply ?? led?.reply ?? "";
   const ledOn =
     led === null || !(leads || (statements !== null && statements.dropped.length > 0 && !statesNextStep(beforeLeads) && leadStep?.item !== "next" && leadStep?.item !== "wind_down"))
       ? null
       : ensureLeads(beforeLeads, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language, previousReplies });
+  // A second step back: no question, but the door is left open.
+  const door =
+    led !== null && hesitating && detectHesitation(turnsWithLatest).occurrences > 1
+      ? ensureHesitationDoor(ledOn?.reply ?? beforeLeads, { visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language })
+      : null;
   const name = knownName(turnsWithLatest, leadSoFar?.name);
-  const named = led === null || !name ? null : dropName(ledOn?.reply ?? beforeLeads, name, previousReplies);
-  const candidate = led === null ? fallback : named?.reply ?? ledOn?.reply ?? beforeLeads;
+  const named = led === null || !name ? null : dropName(door?.reply ?? ledOn?.reply ?? beforeLeads, name, previousReplies);
+  // The WhatsApp instruction once in a reply, whatever wrote it.
+  const candidate = led === null ? fallback : onceWhatsapp(named?.reply ?? door?.reply ?? ledOn?.reply ?? beforeLeads) || fallback;
 
   // Belt and braces: whatever happened above, nothing internal is served.
   //

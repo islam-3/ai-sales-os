@@ -15,7 +15,7 @@
 // enough to hear about another service, which details matter for a
 // particular case.
 
-import { collectedLines, LEAD_LINE, leadStepLines, reflectionLines, requiredLeadItems, type LeadItem, type LeadStep } from "./lead-steps";
+import { collectedLines, LEAD_LINE, leadStepLines, numberRefused, photoPutOff, reflectionLines, requiredLeadItems, type LeadItem, type LeadStep } from "./lead-steps";
 import { CONTAINS_QUESTION, ENDS_WITH_QUESTION, countWords, splitSentences } from "./punctuation";
 import { priceStepLines, type PriceStep } from "./price-next-step";
 import { replyDensity, isOverloaded } from "./reply-density";
@@ -1204,6 +1204,14 @@ export function buildConversationStateBlock(
   if (leadStep) lines.push(...leadStepLines(leadStep));
   else if (mustLead) lines.push("", LEAD_LINE);
   lines.push(...collectedLines(collected));
+  // Closed asks (docs/conversation-spec.md): said in the state block, and
+  // enforced after the reply (withoutContactAsks, withoutPhotoMentions).
+  if (numberRefused(history)) {
+    lines.push("", "The visitor declined to give a number. Never ask for a number, WhatsApp, e-mail or any contact detail again, in any form, and do not say the team will call them. Keep helping with what they ask.");
+  }
+  if (photoPutOff(history)) {
+    lines.push("", "The visitor did not send the photo. Do not mention a photo, a picture, an X-ray or a scan again unless they bring it up.");
+  }
   if (teamAllowed) lines.push(
       ...teamLines(teamAllowed),
       ...saidLines(history),

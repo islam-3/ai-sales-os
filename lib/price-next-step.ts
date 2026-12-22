@@ -41,14 +41,22 @@ import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
 export type PriceStep =
   /** Not a price question, or hesitation already makes its own offer. */
   | { kind: "none" }
-  /** No contact yet: see the case, plus name and WhatsApp. */
-  | { kind: "case_and_contact" }
-  /** No contact yet: a few details, plus name and WhatsApp. */
-  | { kind: "details_and_contact" }
+  /** No contact yet, the case not seen: answer, then one light question (`follow`). The number and the photo come later, one at a time. */
+  | { kind: "case_and_contact"; follow?: PriceFollow }
+  /** No contact yet: answer, then one light question (`follow`). */
+  | { kind: "details_and_contact"; follow?: PriceFollow }
   /** Contact given, case not seen yet: the photo only. */
   | { kind: "case_only" }
   /** Contact given and nothing left to ask: say the quote will follow. */
   | { kind: "quote_follows" };
+
+/**
+ * The one light question after a price answer while no number is known
+ * (decided 2026-12-21: reply 1 answers what is known and asks what they
+ * are looking for, or the name; the number comes later): "need" when
+ * their need is not known yet, "name" when it is and the name is not.
+ */
+export type PriceFollow = "need" | "name" | null;
 
 export type PriceStepInput = {
   /** The classifier's asks_about_price for this turn. */
@@ -61,6 +69,10 @@ export type PriceStepInput = {
   caseSeen: boolean;
   /** Whether this business needs to see the case: relevantFor.has("photos"). */
   seeingTheCaseApplies: boolean;
+  /** Whether what they are looking for is already known (their need or goal). */
+  needKnown?: boolean;
+  /** Whether their name is already known. */
+  nameKnown?: boolean;
 };
 
 /**
@@ -74,7 +86,10 @@ export type PriceStepInput = {
 export function decidePriceStep(input: PriceStepInput): PriceStep {
   if (!input.asksAboutPrice || input.hesitating) return { kind: "none" };
   const needsCase = input.seeingTheCaseApplies && !input.caseSeen;
-  if (!input.contactKnown) return { kind: needsCase ? "case_and_contact" : "details_and_contact" };
+  if (!input.contactKnown) {
+    const follow: PriceFollow = input.needKnown === false ? "need" : input.nameKnown === false ? "name" : null;
+    return { kind: needsCase ? "case_and_contact" : "details_and_contact", follow };
+  }
   return { kind: needsCase ? "case_only" : "quote_follows" };
 }
 
@@ -94,19 +109,21 @@ export function priceStepLines(step: PriceStep, impatient: boolean): string[] {
     : "Make it one short question at the end of your reply.";
   switch (step.kind) {
     case "case_and_contact":
+    case "details_and_contact": {
+      const follow =
+        step.follow === "name"
+          ? "Then end the reply with one short, light question: their name. Ask for nothing else."
+          : step.follow === "need"
+            ? "Then end the reply with one short, light question: what they are looking for. Ask for nothing else."
+            : "Then end the reply with one short, light question about what they need. Ask for nothing else.";
       return [
         "",
         priceRule,
-        "Then end the reply with exactly one concrete next step: for an accurate quote we need to see their case, so invite them to attach a photo of it here in the chat and to leave their name and WhatsApp number.",
+        follow,
+        "Do not ask for a phone number, a WhatsApp number or a photo in this reply: those come later, one at a time.",
         form,
       ];
-    case "details_and_contact":
-      return [
-        "",
-        priceRule,
-        "Then end the reply with exactly one concrete next step: for an accurate quote we need a few details, so invite them to say briefly what they need and to leave their name and WhatsApp number here in the chat.",
-        form,
-      ];
+    }
     case "case_only":
       return [
         "",
@@ -132,32 +149,32 @@ export function priceStepLines(step: PriceStep, impatient: boolean): string[] {
  */
 export const PRICE_STEP_SENTENCES: Record<FallbackLanguage, { case: string; details: string }> = {
   en: {
-    case: "For an accurate quote, we need to see your case. Could you attach a photo of it here and leave your name and WhatsApp number?",
-    details: "For an accurate quote, we need a few details. Could you tell us briefly what you need and leave your name and WhatsApp number?",
+    case: "To point you the right way, could you tell us briefly what you are looking for?",
+    details: "To point you the right way, could you tell us briefly what you are looking for?",
   },
   ar: {
-    case: "للحصول على عرض سعر دقيق، نحتاج إلى الاطلاع على حالتك. هل يمكنك إرفاق صورة توضّحها هنا، مع ترك اسمك ورقم الواتساب الخاص بك؟",
-    details: "للحصول على عرض سعر دقيق، نحتاج إلى بعض التفاصيل. هل يمكنك أن تخبرنا باختصار بما تحتاج إليه، مع ترك اسمك ورقم الواتساب الخاص بك؟",
+    case: "لنوجّهك بالشكل الصحيح، هل يمكنك أن تخبرنا باختصار بما تبحث عنه؟",
+    details: "لنوجّهك بالشكل الصحيح، هل يمكنك أن تخبرنا باختصار بما تبحث عنه؟",
   },
   ru: {
-    case: "Чтобы назвать точную цену, нам нужно увидеть ваш случай. Можете прикрепить здесь фото и оставить своё имя и номер WhatsApp?",
-    details: "Чтобы назвать точную цену, нам нужно несколько деталей. Можете коротко рассказать, что вам нужно, и оставить своё имя и номер WhatsApp?",
+    case: "Чтобы подсказать вам верное направление, расскажите коротко, что именно вы ищете?",
+    details: "Чтобы подсказать вам верное направление, расскажите коротко, что именно вы ищете?",
   },
   tr: {
-    case: "Size net bir fiyat verebilmemiz için durumunuzu görmemiz gerekiyor. Buraya bir fotoğraf ekleyip adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
-    details: "Size net bir fiyat verebilmemiz için birkaç ayrıntıya ihtiyacımız var. Neye ihtiyacınız olduğunu kısaca anlatıp adınızı ve WhatsApp numaranızı bırakabilir misiniz?",
+    case: "Sizi doğru yönlendirebilmemiz için, ne aradığınızı kısaca anlatır mısınız?",
+    details: "Sizi doğru yönlendirebilmemiz için, ne aradığınızı kısaca anlatır mısınız?",
   },
   es: {
-    case: "Para darte un precio exacto, necesitamos ver tu caso. ¿Puedes adjuntar aquí una foto y dejarnos tu nombre y tu número de WhatsApp?",
-    details: "Para darte un precio exacto, necesitamos algunos detalles. ¿Puedes contarnos brevemente qué necesitas y dejarnos tu nombre y tu número de WhatsApp?",
+    case: "Para orientarte bien, ¿puedes contarnos brevemente qué estás buscando?",
+    details: "Para orientarte bien, ¿puedes contarnos brevemente qué estás buscando?",
   },
   zh: {
-    case: "为了给您准确的报价，我们需要了解您的具体情况。您可以在这里上传一张相关照片，并留下您的姓名和WhatsApp号码吗？",
-    details: "为了给您准确的报价，我们需要了解一些细节。您可以简单说说您的需求，并留下您的姓名和WhatsApp号码吗？",
+    case: "为了更好地为您指引，您可以简单说说您在寻找什么吗？",
+    details: "为了更好地为您指引，您可以简单说说您在寻找什么吗？",
   },
   ja: {
-    case: "正確なお見積もりのため、状況を確認する必要があります。こちらに写真を添付し、お名前とWhatsApp番号を教えていただけますか？",
-    details: "正確なお見積もりのため、いくつか詳細をお伺いする必要があります。ご希望の内容を簡単に教えていただき、お名前とWhatsApp番号もお知らせいただけますか？",
+    case: "適切にご案内するため、お探しの内容を簡単に教えていただけますか？",
+    details: "適切にご案内するため、お探しの内容を簡単に教えていただけますか？",
   },
 };
 
@@ -174,7 +191,8 @@ export type EnsuredReply = {
  * The reply, with the step appended if the model left it out.
  *
  * Only for the two "no contact yet" steps: that is the dead end the
- * measurement found, and the sentences ask for exactly that. The check is
+ * measurement found; the sentence is one light question (what they are
+ * looking for), never the number or a photo. The check is
  * structural and works in any script: the reply already ends the turn on
  * a question, so the visitor has something to answer. A dead-end reply
  * has no question at all.
@@ -192,10 +210,12 @@ export function ensurePriceStep(
   if (step.kind !== "case_and_contact" && step.kind !== "details_and_contact") {
     return { reply, outcome: "not_needed" };
   }
+  // The name is asked by the lead step (ensureLeadStep), with its own fixed sentence.
+  if (step.follow === "name") return { reply, outcome: "not_needed" };
   if (QUESTION.test(reply)) return { reply, outcome: "model_gave_step" };
   if (context.impatient) return { reply, outcome: "skipped_impatient" };
   const language = fallbackLanguage(context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
-  const sentence = PRICE_STEP_SENTENCES[language][step.kind === "case_and_contact" ? "case" : "details"];
+  const sentence = PRICE_STEP_SENTENCES[language].details;
   return { reply: `${reply.trimEnd()}\n\n${sentence}`, outcome: "appended" };
 }

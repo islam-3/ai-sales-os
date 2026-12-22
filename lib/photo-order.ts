@@ -44,7 +44,7 @@ const PHOTO_WORD = new RegExp(
  */
 const REQUEST = new RegExp(
   [
-    "(?:could|can|would|may|will) you (?:please )?(?:share|send|upload|provide|attach|show)|please (?:share|send|upload|attach)|(?:share|send|upload|attach|provide) (?:us |me )?(?:a|an|your|the|one|some)\\b|(?:feel free to|you can|you may) (?:share|send|upload)",
+    "(?:could|can|would|may|will) you (?:please )?(?:share|send|upload|provide|attach|show)|please (?:share|send|upload|attach)|(?<!\\b(?:when|if|once|after|before|to|you|we|they|i|until|as|and) )(?:share|send|upload|attach|provide) (?:us |me )?(?:a|an|your|the|one|some)\\b|(?:feel free to|you can|you may) (?:share|send|upload)",
     "يمكنك (?:مشاركة|إرسال|ارسال|رفع)|هل يمكن|يرجى (?:إرسال|مشاركة|ارسال)|أرسل|ارسل|شارك|أرفق",
     "(?:можете|могли бы) (?:ли )?(?:поделиться|отправить|прислать)|поделитесь|пришлите|отправьте|загрузите",
     "paylaşabilir misiniz|gönderebilir misiniz|paylaşır mısınız|gönderir misiniz|paylaşın|gönderin|yükleyin",

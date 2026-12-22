@@ -58,7 +58,7 @@ export const ASKS: Record<LeadItem, RegExp> = {
 export const NUMBER_CHECK = /double-check|doesn't look (quite )?right|does not look (quite )?right|check (the|that|your) number|غير صحيح|التأكد منه|проверить (его|номер)|kontrol edebilir|doğru görünmüyor|revisarlo|no parece del todo|再确认|确认一下|ご確認/i;
 
 /** A request for the number that also says it must be in international form. */
-export const INTERNATIONAL = /country code|international|\+\d|رمز (البلد|الدولة)|كود الدولة|الصيغة الدولية|код страны|международн|国家代码|国际|区号|ülke kodu|uluslararası|código de país|prefijo|formato internacional|国番号|国際形式/i;
+export const INTERNATIONAL = /country code|international|\+\d|رمز (البلد|الدولة)|كود (البلد|الدولة)|مفتاح (البلد|الدولة)|الصيغة الدولية|صيغة دولية|بصيغة دولية|код(ом|а|у)? (страны|страну)|международн|国家代码|国家区号|国家码|国际|区号|ülke kod|uluslararası|código (de|del) (tu |su )?país|código internacional|indicativo|prefijo|formato internacional|国番号|国際形式/i;
 
 const QUESTION = /[?？؟]/;
 const CJK = /[一-鿿぀-ヿ]/;
@@ -177,7 +177,8 @@ export function collectedItems(history: Turn[], known: LeadKnown): LeadItem[] {
       return !!answer && !QUESTION.test(answer);
     });
   if (understood) out.push("understand");
-  if (known.contact || history.some((t) => t.role === "user" && hasNumber(t.content))) out.push("contact");
+  // A number refused is as closed as one given: never asked for again.
+  if (known.contact || history.some((t) => t.role === "user" && hasNumber(t.content)) || numberRefused(history)) out.push("contact");
   const timingAnswered = history.some((t, i) => {
     if (t.role !== "assistant" || !ASKS.timing.test(t.content)) return false;
     const answer = history.slice(i + 1).find((x) => x.role === "user")?.content ?? "";
@@ -482,7 +483,7 @@ export function nextLeadStep(input: {
       case "name": return known.name || answersTo("name").some((m) => !QUESTION.test(m));
       // Asked once, or already told unprompted (then reflected, not asked).
       case "understand": return understandAsked || sharedSituation(history) !== null;
-      case "contact": return contactGiven && (!numberInvalid || checkAsked);
+      case "contact": return numberRefused(history) || (contactGiven && (!numberInvalid || checkAsked));
       case "photo": return known.photoSent || askedCount("photo") >= 1; // asked once is enough
       case "timing": return answersTo("timing").some((m) => !isAcknowledgement(m) && !QUESTION.test(m));
     }
@@ -514,7 +515,7 @@ export function nextLeadStep(input: {
   }
 
   // Someone stepping back without a number: the one thing that keeps them reachable.
-  if (input.hesitating && !known.contact && required.includes("contact")) {
+  if (input.hesitating && !known.contact && required.includes("contact") && !numberRefused(history)) {
     return { item: "contact", disengaging };
   }
   // Someone drifting off moves on to the next item without a pause
@@ -729,7 +730,7 @@ export function ensureLeads(
   const [first, second] = LEAD_OFFERS[language];
   const lastOffer = [...context.previousReplies].reverse().find((r) => r.includes(first) || r.includes(second));
   const offer = lastOffer?.includes(first) ? second : first;
-  return { reply: `${reply.trimEnd()}\n\n${offer}`, outcome: "appended" };
+  return { reply: `${reply.trimEnd()}\n\n${offer}`.trim(), outcome: "appended" };
 }
 
 // ── The name, not in every reply ────────────────────────────────────
@@ -740,7 +741,8 @@ export function ensureLeads(
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const L = "\\p{L}";
-const nameRe = (name: string, flags = "iu") => new RegExp(`(?<!${L})${escapeRe(name)}(?!${L})`, flags);
+// A title written onto the name ("王伟先生", "田中様") is still the name.
+const nameRe = (name: string, flags = "iu") => new RegExp(`(?<!${L})${escapeRe(name)}(?:(?=${TITLE_AFTER_ATTACHED})|(?!${L}))`, flags);
 
 /** The visitor's name: from the lead, or their answer right after it was asked. */
 export function knownName(history: Turn[], leadName: string | null | undefined): string | null {
@@ -758,14 +760,35 @@ export function mentionsName(reply: string, name: string): boolean {
   return nameRe(name).test(reply);
 }
 
-/** The reply without the name where it is only an address ("Thanks, Soso." / "Soso, could you…" / "يا خالد"). */
+/**
+ * Titles and honorifics that travel with a name, in the languages we answer
+ * in: before it ("Mr Smith", "Sayın Mehmet", "السيد خالد", "господин Иван",
+ * "Señor López") and after it ("Mehmet Bey", "Ayşe Hanım", "王伟先生",
+ * "田中様"). A reply that says "Mehmet Bey" in two replies in a row used the
+ * name twice (persona suite, 2026-12-21: six Turkish replies in a row).
+ */
+const TITLE_BEFORE = [
+  "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "sir", "madam", "mister",
+  "herr", "frau", "sr", "sra", "srta", "se[ñn]or", "se[ñn]ora", "don", "do[ñn]a", "mme", "mlle", "monsieur", "madame",
+  "sayın", "sayin", "doktor",
+  "господин", "госпожа", "г-н", "г-жа", "доктор",
+  "السيد", "السيدة", "الأستاذ", "الاستاذ", "أستاذ", "استاذ", "الأستاذة", "أستاذة", "الدكتور", "الدكتورة", "دكتور", "دكتورة", "الشيخ", "شيخ",
+].join("|");
+const TITLE_AFTER_SPACED = ["bey", "hanım", "hanim", "hanımefendi", "efendi", "san", "sama", "jr"].join("|");
+const TITLE_AFTER_ATTACHED = "先生|女士|小姐|太太|老师|さん|様|さま|君|くん|ちゃん|氏";
+
+/** The name as it may be written, with a title before or after it. */
+const withTitles = (n: string) =>
+  `(?:(?<!${L})(?:${TITLE_BEFORE})\\.?\\s+)?${n}(?:\\s+(?:${TITLE_AFTER_SPACED})(?!${L})|(?:${TITLE_AFTER_ATTACHED}))?`;
+
+/** The reply without the name where it is only an address ("Thanks, Soso." / "Soso, could you…" / "يا خالد" / "Mehmet Bey"). */
 export function dropName(reply: string, name: string, previousReplies: string[]): { reply: string; dropped: boolean } {
   const recent = previousReplies.slice(-2);
   if (!mentionsName(reply, name) || !recent.some((r) => mentionsName(r, name))) return { reply, dropped: false };
-  const n = escapeRe(name);
+  const n = withTitles(escapeRe(name));
   let out = reply
     // "Thank you, Soso." / "Thank you, Soso, and…" / "… Soso—you" / "好的，王伟。" / "That's okay, David; we…"
-    .replace(new RegExp(`[,،，、]\\s*${n}(?!${L})(?=\\s*[.!?。！？؟,،，、;:；：—–-]|\\s*$)`, "giu"), "")
+    .replace(new RegExp(`[,،，、]\\s*${n}(?!${L})(?=\\s*[.!?。！？؟,،，、;:；：—–-]|\\s*\\p{Extended_Pictographic}|\\s*$)`, "giu"), "")
     // "Soso, could you…" at the start of a sentence: capitalise what follows.
     .replace(new RegExp(`(^|[.!?。！？؟]\\s+)${n}[,،]\\s*(${L})`, "giu"), (_m, pre: string, c: string) => pre + c.toUpperCase())
     // Arabic vocative: "يا خالد".
@@ -773,9 +796,160 @@ export function dropName(reply: string, name: string, previousReplies: string[])
     // Chinese / Japanese: "王伟，" at the start.
     .replace(new RegExp(`(^|[。！？]\\s*)${n}[，、]\\s*`, "gu"), "$1")
     // "Thank you Soso." without a comma.
-    .replace(new RegExp(`\\s+${n}(?=[.!?。！？؟])`, "giu"), "");
+    .replace(new RegExp(`\\s+${n}(?=[.!?。！？؟]|\\s*\\p{Extended_Pictographic})`, "giu"), "")
+    // "Peki Mehmet Bey, teşekkür ederiz." (the name before a comma, mid-sentence).
+    .replace(new RegExp(`\\s+${n}(?=\\s*[,،])`, "giu"), "");
   out = out.replace(/\s+([.,!?،؟])/g, "$1").replace(/ {2,}/g, " ").trim();
   return { reply: out, dropped: out !== reply.trim() };
+}
+
+
+// ── A number refused ────────────────────────────────────────────────
+//
+// "I'd rather not give my number" (persona suite, 2026-12-21): the next
+// replies asked for a WhatsApp number again. A refusal closes the contact
+// for good: no ask in any form, the business's own WhatsApp number once,
+// and the help goes on.
+
+const REFUSES_NUMBER = new RegExp(
+  [
+    // English: a refusal that names the number, or the details
+    "(?:rather not|prefer not|don'?t (?:want|wish)|do not (?:want|wish)|not (?:comfortable|willing|ready)|won'?t|wouldn'?t|no)\\b[^.?!\\n]{0,40}\\b(?:number|phone|whats ?app|mobile|contact|details|e-?mail)",
+    "(?:not|n'?t)\\b[^.?!\\n]{0,12}\\b(?:give|share|leave|provide)\\b[^.?!\\n]{0,25}\\b(?:number|phone|whats ?app|details)",
+    "(?:لا (?:أريد|اريد|أرغب|ارغب|أحب|احب|أفضل|افضل)|ما (?:أبغى|ابغى|أريد|اريد)|أفضل عدم|افضل عدم|بدون)[^.؟!\\n]{0,40}(?:رقم|هاتف|جوال|واتس)",
+    "(?:не хочу|не буду|не желаю|предпочитаю не|не готов|не стану|не дам)[^.?!\\n]{0,40}(?:номер|телефон|контакт)",
+    "(?:不想|不愿意|不方便|不能|不会|不打算|不愿)[^。？！\\n]{0,12}(?:号码|电话|手机|联系方式|留)",
+    "(?:numara|telefon)[^.?!\\n]{0,40}(?:vermek istem|paylaşmak istem|vermeyece|vermem|tercih etmem)|(?:vermek istem|paylaşmak istem|tercih etmem)[^.?!\\n]{0,40}(?:numara|telefon)",
+    "(?:prefiero no|no quiero|no voy a|no deseo|no me siento cómodo|no pienso)[^.?!\\n]{0,40}(?:número|numero|teléfono|telefono|whatsapp|contacto)",
+    "(?:番号|電話)[^。？！\\n]{0,20}(?:教えたくない|控え|遠慮)|教えたくない",
+  ].join("|"),
+  "iu"
+);
+
+/** A bare "no" is a refusal only as the answer to a request for the number. */
+const BARE_REFUSAL = new RegExp(
+  "^(?:no|nope|no thanks|no thank you|not now|not really|pass|i'?d rather not|i would rather not|rather not|prefer not(?: to)?|لا|لا شكرا|لا شكراً|لا أريد|مو الحين|нет|не хочу|лучше не|не сейчас|нет, спасибо|不|不用|不了|不要|算了|不用了|hayır|yok|istemiyorum|şimdi değil|tercih etmem|no gracias|prefiero no|ahora no|いいえ|結構です|やめておきます)$",
+  "iu"
+);
+
+/** The visitor declined to give a number (and has not given one since). */
+export function numberRefused(history: Turn[]): boolean {
+  let refusedAt = -1;
+  history.forEach((t, i) => {
+    if (t.role !== "user" || hasNumber(t.content)) return;
+    const text = t.content.trim();
+    if (REFUSES_NUMBER.test(text)) {
+      refusedAt = i;
+      return;
+    }
+    const prevReply = [...history.slice(0, i)].reverse().find((x) => x.role === "assistant")?.content ?? "";
+    const bare = text.toLowerCase().replace(/[.!,'’؟?？。！、~]+$/g, "").trim();
+    if (BARE_REFUSAL.test(bare) && ASKS.contact.test(withoutOwnLines(prevReply)) && /[?？؟]/.test(withoutOwnLines(prevReply))) refusedAt = i;
+  });
+  return refusedAt >= 0 && !history.slice(refusedAt + 1).some((t) => t.role === "user" && hasNumber(t.content));
+}
+
+/** The reply's sentences, each with the whitespace after it (and line breaks kept). */
+const SENTENCE_PIECES = /[^.!?。！？؟\n]+[.!?。！？؟]*[ \t]*|\n+/g;
+
+/**
+ * The reply without any sentence that asks for a number, in any form (a
+ * question, "leave your number", "so we can reach you"). Run before our
+ * own lines are added, so those are never touched. Empty if nothing is left.
+ */
+export function withoutContactAsks(reply: string): string {
+  const kept = (reply.match(SENTENCE_PIECES) ?? []).filter((x) => !ASKS.contact.test(x)).join("");
+  return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : "";
+}
+
+/** The number given once to a visitor who would not give theirs. */
+export const REACH_US_SENTENCES: Record<FallbackLanguage, string> = {
+  en: "If you'd like to reach us any time, our WhatsApp number is {number}.",
+  ar: "إذا رغبت في التواصل معنا في أي وقت، فرقمنا على واتساب هو {number}.",
+  ru: "Если захотите связаться с нами в любое время, наш номер в WhatsApp: {number}.",
+  tr: "Bize dilediğiniz zaman ulaşmak isterseniz, WhatsApp numaramız: {number}.",
+  es: "Si quieres escribirnos en cualquier momento, nuestro número de WhatsApp es {number}.",
+  zh: "如果您想随时联系我们，我们的 WhatsApp 号码是：{number}。",
+  ja: "いつでもご連絡いただける場合は、WhatsApp番号は {number} です。",
+};
+
+/** Sentences naming WhatsApp, in the languages we answer in. */
+export const WHATSAPP_WORD = /whats\s?app|واتس|ватсап|уотсап/i;
+
+/** The reply without its own sentences about WhatsApp (ours takes their place). */
+export function withoutWhatsappMentions(reply: string): string {
+  const kept = (reply.match(SENTENCE_PIECES) ?? []).filter((x) => !WHATSAPP_WORD.test(x)).join("");
+  return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : reply;
+}
+
+/** The WhatsApp instruction once in a reply: a second sentence naming WhatsApp goes, the one with the number stays. */
+export function onceWhatsapp(reply: string): string {
+  const pieces = reply.match(SENTENCE_PIECES) ?? [];
+  const named = pieces.map((x, i) => (WHATSAPP_WORD.test(x) ? i : -1)).filter((i) => i >= 0);
+  if (named.length < 2) return reply;
+  const keep = named.find((i) => /\d{6,}|\d[\d\s().+-]{7,}\d/.test(pieces[i])) ?? named[0];
+  const kept = pieces.filter((_, i) => !named.includes(i) || i === keep).join("");
+  return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : reply;
+}
+
+/** After a refusal: the business's WhatsApp number in the reply, once in the conversation. */
+export function ensureReachUs(
+  reply: string,
+  whatsapp: string | null | undefined,
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReplies?: string[] }
+): { reply: string; outcome: "not_set" | "model_gave" | "already_given" | "appended" | "skipped_no_language" } {
+  if (!whatsapp || normaliseDigits(whatsapp).replace(/\D/g, "").length < 7) return { reply, outcome: "not_set" };
+  if (countNumber(reply, whatsapp) > 0) return { reply, outcome: "model_gave" };
+  if ((context.previousReplies ?? []).some((r) => countNumber(r, whatsapp) > 0)) return { reply, outcome: "already_given" };
+  const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
+  if (!language) return { reply, outcome: "skipped_no_language" };
+  return { reply: withoutWhatsappMentions(reply).trimEnd() + "\n\n" + REACH_US_SENTENCES[language].replace("{number}", whatsapp.trim()), outcome: "appended" };
+}
+
+// ── The photo put off ───────────────────────────────────────────────
+//
+// Declined or deferred ("no", "I'll send it later"): the photo is not
+// mentioned again, in any sentence, unless the visitor brings it up. Our
+// own WhatsApp line, once, is the only exception (ensureWhatsapp).
+
+/** The photo was asked for, and what came back was not a photo. */
+export function photoPutOff(history: Turn[]): boolean {
+  if (history.some((t) => t.role === "user" && t.content.includes("[Photo attached:"))) return false;
+  const askedAt = history.findIndex((t) => t.role === "assistant" && photoAskedIn(t.content));
+  return askedAt >= 0 && history.slice(askedAt + 1).some((t) => t.role === "user");
+}
+
+/** The reply without a sentence that names the photo, an X-ray or a scan. Empty if nothing is left. */
+export function withoutPhotoMentions(reply: string): string {
+  const kept = (reply.match(SENTENCE_PIECES) ?? []).filter((x) => !ASKS.photo.test(x)).join("");
+  return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : "";
+}
+
+// ── Hesitating a second time ────────────────────────────────────────
+//
+// "maybe later" after "I need to think about it": the reply thanked them
+// and ended (persona suite, 2026-12-21). It stays light, with no
+// question, and still ends on a door left open.
+
+export const HESITATION_DOOR: Record<FallbackLanguage, string> = {
+  en: "If you'd like to pick this up later, just write to us here any time.",
+  ar: "إذا رغبت في المتابعة لاحقاً، يمكنك مراسلتنا هنا في أي وقت.",
+  ru: "Если хотите вернуться к этому позже, просто напишите нам здесь в любое время.",
+  tr: "Daha sonra devam etmek isterseniz, istediğiniz zaman buradan yazabilirsiniz.",
+  es: "Si quieres retomarlo más adelante, escríbenos aquí cuando quieras.",
+  zh: "如果您想以后再继续，随时在这里给我们留言就好。",
+  ja: "また後で続けたい場合は、いつでもこちらからご連絡ください。",
+};
+
+/** A reply with nothing to answer and no next step gets the open door. */
+export function ensureHesitationDoor(
+  reply: string,
+  context: { visitorMessages: string[]; chatLanguage?: string | null }
+): { reply: string; outcome: "not_needed" | "appended" | "skipped_no_language" } {
+  if (QUESTION.test(reply) || statesNextStep(reply)) return { reply, outcome: "not_needed" };
+  const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
+  if (!language) return { reply, outcome: "skipped_no_language" };
+  return { reply: `${reply.trimEnd()}\n\n${HESITATION_DOOR[language]}`.trim(), outcome: "appended" };
 }
 
 // ── Where to send the photo ─────────────────────────────────────────
@@ -835,9 +1009,13 @@ export function photoAskedIn(reply: string): boolean {
   const questions = text.match(/[^.!?。！？؟\n]*[?？؟]/g) ?? [];
   const lastQuestion = questions[questions.length - 1] ?? "";
   if (ASKS.photo.test(lastQuestion)) return true;
-  if (!lastQuestion || !/[?？؟]["')\]”’»]*$/.test(text) || !SHARE_VERB.test(lastQuestion)) return false;
-  const others = text.match(/[^.!?。！？؟\n]+[.!?。！？؟]*/g) ?? [];
-  return others.some((x) => x.trim() !== lastQuestion.trim() && ASKS.photo.test(x) && !SEEN_CAVEAT.test(x));
+  // Ends on a question; one sentence names the photo (not as what we need to
+  // see) and a share or send request is somewhere in the reply: "you can
+  // send us a photo of your teeth whenever you're ready. Would that feel
+  // comfortable?" (persona suite, 2026-12-21).
+  if (!lastQuestion || !/[?？؟]["')\]”’»]*$/.test(text) || !SHARE_VERB.test(text)) return false;
+  const sentences = text.match(/[^.!?。！？؟\n]+[.!?。！？؟]*/g) ?? [];
+  return sentences.some((x) => ASKS.photo.test(x) && !SEEN_CAVEAT.test(x));
 }
 
 /**
@@ -848,7 +1026,7 @@ export function photoAskedIn(reply: string): boolean {
  */
 export function withoutOwnLines(reply: string): string {
   let out = reply;
-  for (const template of Object.values(WHATSAPP_SENTENCES)) {
+  for (const template of [...Object.values(WHATSAPP_SENTENCES), ...Object.values(REACH_US_SENTENCES)]) {
     const prefix = template.split("{number}")[0];
     let at = out.indexOf(prefix);
     while (at >= 0) {
@@ -880,7 +1058,7 @@ export function ensureWhatsapp(
   if ((context.previousReplies ?? []).some((r) => countNumber(r, whatsapp) > 0)) return { reply, outcome: "already_given" };
   const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
-  return { reply: reply.trimEnd() + "\n\n" + WHATSAPP_SENTENCES[language].replace("{number}", whatsapp.trim()), outcome: "appended" };
+  return { reply: withoutWhatsappMentions(reply).trimEnd() + "\n\n" + WHATSAPP_SENTENCES[language].replace("{number}", whatsapp.trim()), outcome: "appended" };
 }
 
 export type LeadStepOutcome = "not_needed" | "model_asked" | "appended" | "trimmed" | "skipped_no_language";

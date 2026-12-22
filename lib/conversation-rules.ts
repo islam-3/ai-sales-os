@@ -31,7 +31,11 @@ import {
   knownName,
   latinLanguageOf,
   mentionsName,
+  numberRefused,
   photoDeferred,
+  photoPutOff,
+  REACH_US_SENTENCES,
+  WHATSAPP_WORD,
   reasked,
   statesNextStep,
   visitorGoal,
@@ -53,8 +57,8 @@ export type RuleInfo = { id: string; title: string; kind: RuleKind; enforced: st
 
 /** The rules, in the order of docs/conversation-spec.md. `enforced` names what holds the rule in code. */
 export const RULES: RuleInfo[] = [
-  { id: "R1", title: "First reply: short intro plus what they want; no personal questions", kind: "partial", enforced: "partly in code: nextLeadStep forces no step before the visitor's second message; nothing removes a personal question the model writes itself" },
-  { id: "R2", title: "Order: name, goal, timing, contact, photo, closing", kind: "auto", enforced: "partly in code: nextLeadStep (LEAD_ITEM_ORDER) for forced steps; shapePhotoAsk for photo vs contact; otherwise the prompt" },
+  { id: "R1", title: "First reply: short intro plus what they want; no personal questions. Exceptions: a visitor who offers or sends a photo may be answered about it; a price question gets the known price and a light question (what they look for, or the name), never the number", kind: "partial", enforced: "partly in code: nextLeadStep forces no step before the visitor's second message; withoutContactAsks removes a number ask from the first reply and from a price answer; decidePriceStep/ensurePriceStep give the one light question; other personal questions are the prompt's" },
+  { id: "R2", title: "Order: name, goal, timing and contact in any sensible order (contact may come before timing); the only hard order is the photo after the contact", kind: "auto", enforced: "in code for the photo: shapePhotoAsk (contactOpen); the rest is the prompt's and nextLeadStep's" },
   { id: "R3", title: "Goal/situation: 1-2 questions, asked once", kind: "auto", enforced: "in code: nextLeadStep done('understand'), withoutReaskedItems" },
   { id: "R4", title: "One ask per reply", kind: "auto", enforced: "partly in code: enforceSingleQuestion (one question mark); two lead items in one question are the prompt's" },
   { id: "R5", title: "Every reply ends on a next step (question or offer) until the closing", kind: "auto", enforced: "in code: ensureLeadStep, ensureLeads (mustLead), ensurePriceStep" },
@@ -64,7 +68,7 @@ export const RULES: RuleInfo[] = [
   { id: "R9", title: "Contact: full international number; invalid, one double-check; accept if they insist", kind: "auto", enforced: "in code: nextLeadStep (contact, contact_check), ensureLeadStep/checkOnly, hasValidPhone" },
   { id: "R10", title: "Photo after the number", kind: "auto", enforced: "in code: shapePhotoAsk (contactOpen), photoHoldLines, LEAD_ITEM_ORDER" },
   { id: "R11", title: "Photo ask: photos, or an X-ray/document only if they have one", kind: "auto", enforced: "in code: shapePhotoAsk (documentOnly -> LEAD_STEP_SENTENCES.photo)" },
-  { id: "R12", title: "Photo declined or deferred: accept, WhatsApp number once, never ask again", kind: "auto", enforced: "in code: photoDeferred, ensureWhatsapp (once), nextLeadStep done('photo'); 'without pushing' is the prompt's" },
+  { id: "R12", title: "Photo declined or deferred: accept; no mention of a photo, X-ray or scan again (unless they raise it); our WhatsApp number once; never ask again", kind: "auto", enforced: "in code: photoDeferred, photoPutOff + withoutPhotoMentions (any sentence naming the photo goes), ensureWhatsapp (once), nextLeadStep done('photo')" },
   { id: "R13", title: "Speak as \"we\"; the team only to hand off what we cannot answer, and in the closing", kind: "auto", enforced: "in code: withoutTeamMentions (rewrites to \"we\"), teamLines, handoffsSoFar; whether a hand-off was justified is manual" },
   { id: "R14", title: "Price: answer what is known, then a next step", kind: "manual", enforced: "partly in code: priceStep/ensurePriceStep add the next step; 'answer what is known' is the prompt's and the answer-gap judge's" },
   { id: "R15", title: "Hesitation or leaving: respect it, light offer; a final short \"no\" closes politely, no apology", kind: "partial", enforced: "in code: windDownReply, WIND_DOWN_MISREAD; respecting hesitation is the state block (prompt)" },
@@ -73,6 +77,8 @@ export const RULES: RuleInfo[] = [
   { id: "R18", title: "Greeting in the browser's language, English fallback", kind: "manual", enforced: "in code: settingsForVisitor (lib/greeting-language.ts), tested by scripts/test-greeting-language.ts; needs the Accept-Language header, not in a transcript" },
   { id: "R19", title: "Nothing industry-specific in code", kind: "static", enforced: "not enforced: a convention (CLAUDE.md); checked by a scan of lib/ and app/" },
   { id: "R20", title: "Lead card: name, number (flag if invalid), goal in their words, timing, photo, score (capped if invalid)", kind: "lead", enforced: "in code: visitorGoal, numberLooksInvalid, shownScore (cap); name, number, timing and score are the extraction model's" },
+  { id: "R21", title: "The WhatsApp instruction at most once in a reply", kind: "auto", enforced: "in code: onceWhatsapp, ensureWhatsapp/ensureReachUs (they replace the model's own WhatsApp sentences)" },
+  { id: "R22", title: "A visitor who refused the number is never asked for it again, in any form; the business WhatsApp number is given once", kind: "auto", enforced: "in code: numberRefused, withoutContactAsks, ensureReachUs, nextLeadStep done('contact')" },
 ];
 
 export type Violation = {
@@ -106,7 +112,7 @@ const ASKS_PRICE = new RegExp("\\bprice|\\bcost|how much|\\bfees?\\b|quote|سع�
 // Our own WhatsApp line, whether on a line of its own (as served) or run into
 // the next sentence (as the receipts print it).
 const OWN_LINE = new RegExp(
-  "(?:" + Object.values(WHATSAPP_SENTENCES).map((t) => t.split("{number}")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")\\s*[\\u200e\\u200f]*\\(?\\+?[\\d\\s().+-]{6,}\\d",
+  "(?:" + [...Object.values(WHATSAPP_SENTENCES), ...Object.values(REACH_US_SENTENCES)].map((t) => t.split("{number}")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")\\s*[\\u200e\\u200f]*\\(?\\+?[\\d\\s().+-]{6,}\\d",
   "gu"
 );
 const withoutOwn = (text: string) => withoutOwnLines(text.replace(OWN_LINE, "")).trim();
@@ -148,7 +154,6 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
 
   let closedAt = 0; // reply number of the first reply stating the next step
   const firstAsk: Partial<Record<LeadItem, number>> = {};
-  let contactEarlyOk = false;
   let understandAsks = 0;
   let photoAsks = 0;
   let whatsappLines = 0;
@@ -167,8 +172,10 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
 
     // R1
     if (r.n === 1) {
-      const personal = (["name", "contact", "timing"] as LeadItem[]).filter((i) => questionsOf(text).some((q) => ASKS[i].test(q)));
-      if (photoAskSentences(text).length) personal.push("photo");
+      // A price question in the first message may get the name as its light question (decided 2026-12-21).
+      const priceFirst = ASKS_PRICE.test(userTexts(hist)[0] ?? "");
+      const personal = (["name", "contact", "timing"] as LeadItem[]).filter((i) => !(i === "name" && priceFirst) && questionsOf(text).some((q) => ASKS[i].test(q)));
+      if (photoAskSentences(text).length && !visitorOfferedPhoto(hist)) personal.push("photo");
       if (personal.length) add("R1", 1, `first reply asks for ${personal.join(", ")}: ${questionsOf(text)[0]?.trim() ?? ""}`);
     }
 
@@ -182,14 +189,7 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     for (const item of asked) {
       // The goal question counts after their need is stated; "what would you like to improve?" in reply 1 is about the business.
       if (item === "understand" && r.n < 2) continue;
-      if (firstAsk[item] === undefined) {
-        firstAsk[item] = r.n;
-        // Named exception to R2 (docs/conversation-spec.md): contact is asked
-        // early of a visitor who is hesitating or leaving, so the lead is not lost.
-        if (item === "contact" && detectHesitation(hist as never).occurrences > 0) contactEarlyOk = true;
-        // Second named exception: the next step after a price question is the contact.
-        if (item === "contact" && userTexts(hist).some((m) => ASKS_PRICE.test(m))) contactEarlyOk = true;
-      }
+      if (firstAsk[item] === undefined) firstAsk[item] = r.n;
     }
 
     // R3
@@ -237,9 +237,22 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     const photoAsksHere = photoAskSentences(text);
     if (photoAsksHere.length) {
       photoAsks++;
-      if (contactOpen(hist, { contact: false }, ["contact"]) && !visitorOfferedPhoto(hist)) add("R10", r.n, `asks for a photo before the number: ${photoAsksHere[0].slice(0, 100)}`);
+      if (contactOpen(hist, { contact: numberRefused(hist) }, ["contact"]) && !visitorOfferedPhoto(hist)) add("R10", r.n, `asks for a photo before the number: ${photoAsksHere[0].slice(0, 100)}`);
       if (photoAsksHere.some(documentOnly)) add("R11", r.n, `names only a document: ${photoAsksHere.find(documentOnly)!.slice(0, 100)}`);
       if (photoAsks > 1) add("R12", r.n, "asks for the photo again");
+    }
+    // The photo is not named again once it was put off, unless the visitor raises it.
+    if (photoAsksHere.length === 0 && photoPutOff(hist) && !ASKS.photo.test(latest)) {
+      const mention = splitSentences(bare).find((x) => ASKS.photo.test(x));
+      if (mention) add("R12", r.n, `mentions the photo after it was put off: "${mention.slice(0, 100)}"`);
+    }
+    // R21: the WhatsApp instruction once in a reply.
+    const whatsappSentences = splitSentences(text).filter((x) => WHATSAPP_WORD.test(x));
+    if (whatsappSentences.length > 1) add("R21", r.n, `the WhatsApp instruction twice: "${whatsappSentences.map((x) => x.trim().slice(0, 60)).join('" and "')}"`);
+    // R22: a refused number is not asked for again, in any form.
+    if (numberRefused(hist)) {
+      const ask = splitSentences(bare).find((x) => ASKS.contact.test(x));
+      if (ask) add("R22", r.n, `asks for a number after they refused: "${ask.trim().slice(0, 100)}"`);
     }
     const hasOwnLine = Object.values(WHATSAPP_SENTENCES).some((s) => text.includes(s.split("{number}")[0]));
     if (hasOwnLine) {
@@ -284,13 +297,15 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     }
   }
 
-  // R2, whole conversation: an item asked before one that comes earlier in the order.
-  for (let i = 0; i < ORDER.length; i++) {
-    for (let j = 0; j < i; j++) {
-      const a = firstAsk[ORDER[i]];
-      const b = firstAsk[ORDER[j]];
-      if (ORDER[i] === "contact" && contactEarlyOk && (ORDER[j] === "timing" || ORDER[j] === "understand")) continue;
-      if (a !== undefined && b !== undefined && a < b) add("R2", a, `${ORDER[i]} asked (reply ${a}) before ${ORDER[j]} (reply ${b})`);
+  // R2, whole conversation: the one hard order is the photo after the contact
+  // (contact before timing is allowed). A photo answered in reply 1 because
+  // the visitor offered one is the named exception.
+  {
+    const photoAt = firstAsk.photo;
+    const contactAt = firstAsk.contact;
+    if (photoAt !== undefined && contactAt !== undefined && photoAt < contactAt) {
+      const offered = visitorOfferedPhoto(turns.slice(0, replies[photoAt - 1].at));
+      if (!offered) add("R2", photoAt, `photo asked (reply ${photoAt}) before contact (reply ${contactAt})`);
     }
   }
 
