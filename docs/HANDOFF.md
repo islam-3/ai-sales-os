@@ -53,6 +53,49 @@ workflows, so the health check can reach you.
 
 ---
 
+## 0.2 Round of 2026-12-21 to 12-22: conversation spec, checker, persona suite, fixes
+
+Merged to `master` (`ef63d45`; smoke test passed, 8 sessions, $0.5389).
+
+- **Spec and checker.** `docs/conversation-spec.md` (22 rules, generated from
+  `lib/conversation-rules.ts`) and the free checker
+  `scripts/check-conversation.ts` (`--receipts <file> --verbose`, or live
+  over 14 days). Decisions: R1 strict (first reply answers and asks one light
+  question; a price question gets what is known and a light question, never
+  the number); exception: a photo the visitor offers or sends may be answered
+  in reply 1. R2: contact may come before timing; the only hard order is photo
+  after contact. New R21 (WhatsApp instruction once per reply) and R22 (a
+  refused number is never asked again).
+- **Persona suite.** `scripts/_personas.ts`, `scripts/run-personas.ts`: 15
+  scripted visitors (about $1.2-1.3, cap $1.50, about 25 minutes). Before the
+  fixes 28 violations; after, 2 (an emoji after the name; a photo sentence
+  after a deferral), both fixed afterwards and checked live on personas 02
+  and 03: clean. Reports: `docs/persona-suite-report-2026-12-22.md`.
+- **Code fixes (`lib/lead-steps.ts`, `lib/price-next-step.ts`,
+  `lib/photo-order.ts`, `lib/conversation-state.ts`, route).** Titles with the
+  name are dropped too (Bey, Mr, Dr, Sayin, ...); a refused number is
+  detected in 7 languages, every contact ask is removed and the business
+  WhatsApp number is given once (`ensureReachUs`); the price answer asks one
+  light question; no photo mention after a decline or deferral
+  (`withoutPhotoMentions`); the WhatsApp line is said once (`onceWhatsapp`);
+  "maybe later" gets an open door (`ensureHesitationDoor`).
+- **Lint.** The Vercel preview failed on two unused symbols in the checker.
+  CLAUDE.md rule 9 now says: run `npm run build` (lint included) before
+  pushing to any branch. Merge only after the Vercel preview succeeds.
+- **Cache (`docs/cache-analysis-2026-12-21.md`, `docs/cache-experiment-2026-12-22.md`).**
+  Production today reads the cache in about 8% of replies, because the
+  instructions text changes every turn and a shared start is not read on its
+  own. Experiment on `claude/cache-layout-experiment` (static prompt as
+  instructions, the rest as a later message): 11 of 12 calls hit, 84% of
+  input tokens read, chat reply about $0.0015 against $0.0067 (-78%); the
+  checker found nothing in 12 replies. **Not in production.** Open: whether
+  the state block is followed as firmly as a `developer` message; needs both
+  local bars, the 15 personas and the smoke test in its own round.
+- **Open:** R19 classification (`docs/r19-classification-2026-12-21.md`)
+  waits for a separate round; the cache layout change waits for the owner.
+
+---
+
 ## 0.1 Changes of 2026-12-16 to 12-20
 
 All merged to `master`, each with free offline tests and a local passive
