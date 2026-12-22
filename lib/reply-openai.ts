@@ -28,7 +28,7 @@ import type { TokenCounts } from "./ai-pricing";
 
 export type OpenAIReplyRequest = {
   instructions: string;
-  input: { role: "user" | "assistant"; content: string }[];
+  input: { role: "user" | "assistant" | "developer"; content: string }[];
 };
 
 /**
@@ -44,9 +44,13 @@ export function toOpenAIReplyRequest(
   systemBlocks: PromptBlock[],
   messages: ChatMessage[]
 ): OpenAIReplyRequest {
+  // EXPERIMENT (claude/cache-layout-experiment, never merged): the static
+  // prompt alone as the instructions, the per-turn blocks as a later message.
+  const staticFirst = process.env.CACHE_LAYOUT === "static-first" && systemBlocks.length > 1;
+  const tail = staticFirst ? systemBlocks.slice(1).map((b) => b.text).join("").trim() : "";
   return {
-    instructions: systemBlocks.map((b) => b.text).join(""),
-    input: messages.map((m) => {
+    instructions: staticFirst ? systemBlocks[0].text : systemBlocks.map((b) => b.text).join(""),
+    input: [...messages.map((m): { role: "user" | "assistant"; content: string } => {
       if (typeof m.content !== "string") {
         // Every message the route builds is plain text. A content-block
         // message here would mean something changed upstream, and
@@ -59,7 +63,7 @@ export function toOpenAIReplyRequest(
         throw new Error(`reply-openai: unmapped role "${m.role}"`);
       }
       return { role: m.role, content: m.content };
-    }),
+    }), ...(tail ? [{ role: "developer" as const, content: tail }] : [])],
   };
 }
 
