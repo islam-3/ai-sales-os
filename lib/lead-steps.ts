@@ -795,11 +795,11 @@ export function dropName(reply: string, name: string, previousReplies: string[])
     .replace(new RegExp(`\\s*يا\\s+${n}(?!${L})`, "gu"), "")
     // Chinese / Japanese: "王伟，" at the start.
     .replace(new RegExp(`(^|[。！？]\\s*)${n}[，、]\\s*`, "gu"), "$1")
-    // "Thank you Soso." without a comma.
-    .replace(new RegExp(`\\s+${n}(?=[.!?。！？؟]|\\s*\\p{Extended_Pictographic})`, "giu"), "")
+    // "Thank you Soso." / "Sizi anlıyoruz Mehmet; …" without a comma.
+    .replace(new RegExp(`\\s+${n}(?=[.!?。！？؟;:；：]|\\s*\\p{Extended_Pictographic})`, "giu"), "")
     // "Peki Mehmet Bey, teşekkür ederiz." (the name before a comma, mid-sentence).
     .replace(new RegExp(`\\s+${n}(?=\\s*[,،])`, "giu"), "");
-  out = out.replace(/\s+([.,!?،؟])/g, "$1").replace(/ {2,}/g, " ").trim();
+  out = out.replace(/\s+([.,!?،؟;:；：])/g, "$1").replace(/ {2,}/g, " ").trim();
   return { reply: out, dropped: out !== reply.trim() };
 }
 

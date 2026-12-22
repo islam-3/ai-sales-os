@@ -46,6 +46,35 @@ for (const [name, reply, shown, previous] of drops) {
   const out = dropName(reply, name, prev(previous));
   check(`"${shown}": dropped when the reply before used the name`, out.dropped && !mentionsName(out.reply, name), out.reply);
 }
+// A name before ";" or ":" (persona 10, 2026-12-22: "Sizi anlıyoruz Mehmet; …").
+console.log("a name before a semicolon or a colon");
+const marks: [string, string, string, string][] = [
+  ["Mehmet", "Sizi anlıyoruz Mehmet; rahatça yemek yiyebilmek önemli.", "tr ;", "Mehmet"],
+  ["Sam", "We understand Sam; eating comfortably matters.", "en ;", "Sam"],
+  ["Sam", "Thanks Sam: here is how it works.", "en :", "Sam"],
+  ["Sam", "Thanks, Sam: here is how it works.", "en , then :", "Sam"],
+  ["خالد", "نتفهم يا خالد؛ تناول الطعام مهم.", "ar vocative ;", "خالد"],
+  ["خالد", "شكراً خالد: هذه هي الخطوات.", "ar :", "خالد"],
+  ["خالد", "نتفهم خالد; تناول الطعام مهم.", "ar ;", "خالد"],
+  ["Иван", "Понимаем вас, Иван; есть нормально важно.", "ru , ;", "Иван"],
+  ["Иван", "Спасибо Иван: вот как это работает.", "ru :", "Иван"],
+  ["Иван", "Понимаем Иван; есть нормально важно.", "ru ;", "Иван"],
+  ["王伟", "好的 王伟：我们来看看。", "zh ：", "王伟"],
+  ["王伟", "好的，王伟；我们来看看。", "zh ，；", "王伟"],
+  ["王伟", "明白了 王伟；我们来看看。", "zh ；", "王伟"],
+  ["田中", "ありがとうございます 田中：次に進みます。", "ja ：", "田中"],
+  ["田中", "承知しました、田中；次に進みます。", "ja 、；", "田中"],
+  ["López", "Entendemos López; comer bien es importante.", "es ;", "López"],
+  ["López", "Gracias López: así funciona.", "es :", "López"],
+  ["López", "Gracias, señor López; así funciona.", "es señor ;", "López"],
+];
+for (const [name, reply, label, previous] of marks) {
+  const out = dropName(reply, name, prev(previous));
+  check(`${label}: dropped, and the sentence is not left broken`, out.dropped && !mentionsName(out.reply, name) && !/\s[;:；：]/.test(out.reply) && !/^[;:；：]/.test(out.reply), out.reply);
+}
+check("a colon later in the sentence is kept", dropName("Sam, here is the list: one, two.", "Sam", ["Thanks, Sam."]).reply === "Here is the list: one, two." || dropName("Sam, here is the list: one, two.", "Sam", ["Thanks, Sam."]).reply.includes("list: one"), dropName("Sam, here is the list: one, two.", "Sam", ["Thanks, Sam."]).reply);
+check("I'm Sam: a name that is not a vocative is not touched when not recent", !dropName("Sam: ok", "Sam", ["Hello.", "Hi."]).dropped);
+
 check("a name followed by an emoji is dropped too", dropName("Of course, Paul 🙂", "Paul", ["You're welcome, Paul."]).reply === "Of course 🙂" || !mentionsName(dropName("Of course, Paul 🙂", "Paul", ["You're welcome, Paul."]).reply, "Paul"), dropName("Of course, Paul 🙂", "Paul", ["You're welcome, Paul."]).reply);
 check("a title does not hide the name from the check", mentionsName("Elbette Mehmet Bey.", "Mehmet") && mentionsName("好的，王伟先生。", "王伟"));
 check("not dropped when the two replies before did not use it", !dropName("Elbette Mehmet Bey.", "Mehmet", ["Merhaba.", "Nasıl yardımcı olabiliriz?"]).dropped);
