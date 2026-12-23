@@ -64,6 +64,7 @@ import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
 import { withoutRepeatedStatements } from "@/lib/said-before";
 import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
+import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
@@ -876,6 +877,14 @@ async function handleChat(body: Record<string, unknown>) {
     contact: Boolean(leadSoFar?.contact_info) || hasContactDetails(turnsWithLatest),
     photoSent: hasPhoto || turnsWithLatest.some((t) => t.role === "user" && t.content.includes("[Photo attached:")),
   });
+  // What to ask this visitor to send, in the owner's own words: the row
+  // whose service the conversation names, else the default row, else a
+  // neutral sentence (lib/photo-request.ts). No model call.
+  const photoAsk = pickPhotoAsk(
+    tenant.settings.photo_requests,
+    turnsWithLatest.filter((t) => t.role === "user").map((t) => t.content),
+    turnsWithLatest.filter((t) => t.role === "assistant").map((t) => t.content)
+  ).ask;
   const priceStep = decidePriceStep({
     asksAboutPrice: signals.asks_about_price,
     hesitating,
@@ -955,7 +964,8 @@ async function handleChat(body: Record<string, unknown>) {
     reflection,
     leads && leadStep === null,
     collected,
-    teamAllowed
+    teamAllowed,
+    photoAsk
   );
   if (stateBlock) {
     // Fenced so a verbatim echo is detectable exactly rather than by
@@ -1092,6 +1102,7 @@ async function handleChat(body: Record<string, unknown>) {
           photoRequired: requiredItems.includes("photo"),
           visitorMessages: [...(history ?? []).filter((row) => row.role === "user").map((row) => row.content), userContent],
           chatLanguage: tenant.settings.chat_language,
+          photoAsk,
         });
   const shaped = photoShaped === null ? null : photoShaped.reply;
   // An early photo ask removed on a turn with no step of its own: the
@@ -1131,6 +1142,7 @@ async function handleChat(body: Record<string, unknown>) {
     visitorMessages: visitorSoFar,
     chatLanguage: tenant.settings.chat_language,
     previousReply: [...(history ?? [])].reverse().find((row) => row.role === "assistant")?.content,
+    photoAsk,
   });
   if (led && led.outcome !== "not_needed" && led.outcome !== "model_asked") {
     console.warn("[lead] reply did not ask the lead step", { sessionId, tenantId, item: leadStep?.item, outcome: led.outcome });

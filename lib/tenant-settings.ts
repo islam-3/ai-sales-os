@@ -15,6 +15,8 @@ import { normaliseDigits } from "./phone-number";
 // half-written row should degrade to "that field is missing", never throw
 // and take the conversation down with it.
 
+import { parsePhotoRequests, type PhotoRequests } from "./photo-request";
+
 export type TenantSettings = {
   location?: {
     address?: string;
@@ -85,6 +87,13 @@ export type TenantSettings = {
    * asked to see it.
    */
   ask_for_photo?: boolean;
+  /**
+   * What to ask visitors to send when ask_for_photo is yes: one row per
+   * service, in the owner's own words, plus a default (lib/photo-request.ts).
+   * Empty means a neutral sentence. Added 2026-12-23 (R19: no industry
+   * wording in code).
+   */
+  photo_requests?: PhotoRequests;
   /**
    * Marks a tenant as existing only for automated runs. Set by
    * scripts/create-test-tenant.ts and by nothing else — a real business
@@ -352,6 +361,9 @@ export function parseTenantSettings(raw: unknown): TenantSettings {
   if (root.ask_for_photo === true || root.ask_for_photo === false) {
     parsed.ask_for_photo = root.ask_for_photo;
   }
+
+  const photoRequests = parsePhotoRequests(root.photo_requests);
+  if (photoRequests) parsed.photo_requests = photoRequests;
 
   // Strictly true, and carried through every save. Automated runs refuse
   // to hold a conversation with a tenant that lacks it (see

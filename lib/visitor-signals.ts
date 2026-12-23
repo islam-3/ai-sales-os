@@ -159,8 +159,8 @@ direct_request — the visitor is asking to be shown something: photos, results,
 hesitation — the visitor is stepping back: needs to think, wants to consult someone, is not ready to decide.
 impatience — the visitor is frustrated: repeating a question, or saying they were not answered.
 asking_for_information — the visitor wants something FROM the business: a price, a detail, what is included, how long it takes, what happens if something goes wrong, or to be shown examples.
-  It counts however they phrase it — as a question ("how much is it?"), as an instruction ("send me the price"), or as a bare topic typed into the chat ("dental implants", "full mouth"). Punctuation is irrelevant; most visitors use none.
-  It does NOT count when the visitor is answering something the assistant asked, giving their name, their number, their age or a date, saying yes or no, accepting an offer, or describing their own situation. "I lost my teeth five years ago" is telling, not asking.
+  It counts however they phrase it — as a question ("how much is it?"), as an instruction ("send me the price"), or as a bare topic typed into the chat ("kitchen remodel", "two bedrooms"). Punctuation is irrelevant; most visitors use none.
+  It does NOT count when the visitor is answering something the assistant asked, giving their name, their number, their age or a date, saying yes or no, accepting an offer, or describing their own situation. "I moved here five years ago" is telling, not asking.
 
 asks_about_price — the visitor wants to know what something costs: a price, a quote, a price list, a total, how much they would pay. A bare "price?" counts, in any phrasing. Telling you their own budget, asking about payment methods, or asking what is included is not this.
 
@@ -180,7 +180,7 @@ accepts_offer: agreeing to something just offered ("yes please", "go on").
 direct_request: asking to be SHOWN something (photos, results, examples). Offering to send their own photo is not.
 hesitation: stepping back - needs to think, wants to consult someone, not ready.
 impatience: frustrated - repeating a question, or saying they were not answered.
-asking_for_information: wants something from the business - a price, a detail, what is included, examples. Counts as a question, an instruction ("send me the price") or a bare topic ("dental implants"); punctuation is irrelevant. NOT when answering the assistant, giving a name/number/date, saying yes or no, or describing their own situation.
+asking_for_information: wants something from the business - a price, a detail, what is included, examples. Counts as a question, an instruction ("send me the price") or a bare topic ("kitchen remodel"); punctuation is irrelevant. NOT when answering the assistant, giving a name/number/date, saying yes or no, or describing their own situation.
 asks_about_price: wants to know what something costs - a price, a quote, a price list, a total. A bare "price?" counts. NOT their own budget, payment methods, or what is included.
 
 Any language. Judge intent, not wording. Usually all false.`;
@@ -201,8 +201,8 @@ direct_request — the visitor is asking to be shown something: photos, results,
 hesitation — the visitor is stepping back: needs to think, wants to consult someone, is not ready to decide.
 impatience — the visitor is frustrated: repeating a question, or saying they were not answered.
 asking_for_information — the visitor wants something FROM the business: a price, a detail, what is included, how long it takes, what happens if something goes wrong, or to be shown examples.
-  It counts however they phrase it — as a question ("how much is it?"), as an instruction ("send me the price"), or as a bare topic typed into the chat ("dental implants", "full mouth"). Punctuation is irrelevant; most visitors use none.
-  It does NOT count when the visitor is answering something the assistant asked, giving their name, their number, their age or a date, saying yes or no, accepting an offer, or describing their own situation. "I lost my teeth five years ago" is telling, not asking.
+  It counts however they phrase it — as a question ("how much is it?"), as an instruction ("send me the price"), or as a bare topic typed into the chat ("kitchen remodel", "two bedrooms"). Punctuation is irrelevant; most visitors use none.
+  It does NOT count when the visitor is answering something the assistant asked, giving their name, their number, their age or a date, saying yes or no, accepting an offer, or describing their own situation. "I moved here five years ago" is telling, not asking.
 
 The message may be in any language. Judge what it does, not what words it uses. Several can be true; usually none are.`;
 

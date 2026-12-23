@@ -75,7 +75,7 @@ export function teamLines(allowed: { handoff: boolean; closing: boolean }): stri
   const lines = [
     "",
     "Speak as \"we\" and walk the visitor through the steps yourself: take their name, ask for the photo, understand their situation. Do NOT mention the team, the doctor, specialists, agents or staff to say that someone else will assess, review, consider or decide.",
-    "A safety caveat stays, said as \"we\": we cannot promise a treatment is suitable until we have seen their case (\"we'd need to see your X-ray first\"), never \"our team would need to assess\".",
+    "A safety caveat stays, said as \"we\": we cannot promise a treatment is suitable until we have seen their case (\"we'd need to see your photos first\"), never \"our team would need to assess\".",
   ];
   if (allowed.handoff) {
     lines.push("The visitor asked for something you cannot answer or decide from the business facts: in that one case say a person from the team will confirm it, once, in one short clause.");

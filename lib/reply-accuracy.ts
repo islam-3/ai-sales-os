@@ -39,8 +39,27 @@ const CURRENCY = /[$€£₺₽¥]|\b(?:eur|usd|gbp|try|rub|aed|sar)\b/i;
 const MONEY_WORDS = /\b(?:price|cost|costs|fee|fees|budget|quote|quoted|package|deposit|pay|payment)\b/i;
 const MONTHS =
   /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\b/i;
-const COUNT_UNITS =
-  /\b(?:day|days|week|weeks|month|months|year|years|visit|visits|night|nights|teeth|tooth|implant|implants|crown|crowns|patient|patients|session|sessions|hour|hours)\b/i;
+// A count is the figure followed by a word that names what is counted (any
+// unit: days, rooms, bedrooms, sessions, guests...) or by a measure symbol
+// (m², km, %). Not tied to an industry (R19, 2026-12-23): the old list
+// named teeth, implants, crowns, patients. A function word or a verb after
+// the figure ("9090 applies", "5 and") is not a unit.
+const NOT_A_UNIT = new Set([
+  "and", "or", "but", "is", "are", "was", "were", "be", "will", "would", "can", "could", "may", "might", "must",
+  "applies", "apply", "to", "of", "in", "on", "at", "for", "with", "from", "by", "as", "if", "then", "than",
+  "includes", "include", "included", "covers", "cover", "means", "costs", "starts", "start", "ends", "the", "a", "an",
+]);
+const MEASURE_AFTER = new RegExp("^\\s*(?:m²|m2|sqm|sq\\.? ?m|ft²|sq\\.? ?ft|km|kg|%)", "i");
+const WORD_AFTER = new RegExp("^[\\s-]*(\\p{L}{2,})", "u");
+function unitAfter(figure: string, sentence: string): boolean {
+  const at = sentence.indexOf(figure);
+  if (at < 0) return false;
+  const rest = sentence.slice(at + figure.length);
+  if (MEASURE_AFTER.test(rest)) return true;
+  const m = WORD_AFTER.exec(rest);
+  return !!m && !NOT_A_UNIT.has(m[1].toLowerCase());
+}
+const COUNT_WORDS = new RegExp("\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|several|couple|a few)\\s+\\p{L}{3,}", "iu");
 
 /**
  * What kind of figure this is, judged from the figure and the words
@@ -57,7 +76,7 @@ export function classifyFigure(figure: string, sentence: string): FigureKind {
   if (/^(?:19|20)\d{2}$/.test(figure) || MONTHS.test(sentence) || /\d{1,2}[./]\d{1,2}[./]\d{2,4}/.test(figure)) {
     return "date";
   }
-  if (COUNT_UNITS.test(sentence)) return "count";
+  if (unitAfter(figure, sentence) || COUNT_WORDS.test(sentence)) return "count";
   return "other";
 }
 

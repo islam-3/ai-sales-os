@@ -188,7 +188,7 @@ for (const [name, reply, lang] of DOCS) {
 }
 check("a photo that also names a document stays", shape("Could you share a photo or a recent X-ray, if you have one?", closed).reply === "Could you share a photo or a recent X-ray, if you have one?");
 check("a business that needs no photo: the model's own ask is left alone", shape("Could you send your floor plan scan?", closed, { photoRequired: false }).reply === "Could you send your floor plan scan?");
-check("the fixed sentence is the tenant's generic one (a photo, 'if you can'), no dental word", /photo/.test(LEAD_STEP_SENTENCES.en.photo) && /If you can/.test(LEAD_STEP_SENTENCES.en.photo) && !/dental|tooth|teeth|X-ray/i.test(Object.values(LEAD_STEP_SENTENCES).map((s) => s.photo).join(" ")));
+check("the fixed sentence is the tenant's generic one (a photo, 'if you can'), no dental word", /photo/.test(LEAD_STEP_SENTENCES.en.photo) && /if you can/i.test(LEAD_STEP_SENTENCES.en.photo) && !/dental|tooth|teeth|X-ray/i.test(Object.values(LEAD_STEP_SENTENCES).map((s) => s.photo).join(" ")));
 const docAndOther = shape("Thanks. Could you share a recent dental X-ray?\n\nRoughly when would you like to come?", closed);
 check("the replacement keeps the rest of the reply", /Roughly when would you like to come\?/.test(docAndOther.reply) && docAndOther.reply.includes(LEAD_STEP_SENTENCES.en.photo), docAndOther.reply);
 

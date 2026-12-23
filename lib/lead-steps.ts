@@ -33,6 +33,7 @@
 // Pure. Tested in scripts/test-lead-steps.ts.
 
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
+import { NEUTRAL_PHOTO_ASK } from "./photo-request";
 import { detectScript } from "./visitor-language";
 import { hasValidPhone, normaliseDigits, withoutPhotoMarker } from "./phone-number";
 import { splitSentences } from "./punctuation";
@@ -540,7 +541,7 @@ export function reflectionLines(shared: string): string[] {
 }
 
 /** The state block's line for a step. Fixed per item: what to ask, not how to sound. */
-export function leadStepLines(step: NonNullable<LeadStep>): string[] {
+export function leadStepLines(step: NonNullable<LeadStep>, photoAsk?: string): string[] {
   if (step.item === "next") {
     return [
       "",
@@ -567,7 +568,9 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
     timing: "ask roughly when they would like to come.",
     contact:
       "ask for the best number to reach them, in full international form with the country code, and say why in passing: we may contact them from abroad.",
-    photo: "ask whether they can share a photo, so that we can give them an accurate answer. This is asked once only.",
+    photo: photoAsk && photoAsk !== NEUTRAL_PHOTO_ASK
+      ? `ask whether they can share this, in the owner's own words (say it in the visitor's language, keeping its meaning): "${photoAsk}". Say that a photo is fine. This is asked once only.`
+      : "ask whether they can share a photo or a document about their case, so that we can give them an accurate answer. This is asked once only.",
   };
   return [
     "",
@@ -578,6 +581,33 @@ export function leadStepLines(step: NonNullable<LeadStep>): string[] {
   ];
 }
 
+// ── The photo sentence, with the owner's words ───────────────────────
+//
+// What to ask for comes from the tenant's settings (lib/photo-request.ts),
+// inserted exactly as the owner wrote it; only the frame is translated.
+// A frame always names a photo, so every check that recognises a photo ask
+// (ASKS.photo) still recognises ours: when the owner's words do not name
+// one, a short "a photo is fine" is added.
+
+const PHOTO_FRAMES: Record<FallbackLanguage, { frame: (ask: string) => string; fine: string; neutral: string }> = {
+  en: { frame: (a) => `To give you an accurate answer, could you share ${a} here, if you can?`, fine: "(a photo is fine)", neutral: NEUTRAL_PHOTO_ASK },
+  ar: { frame: (a) => `لنعطيك إجابة دقيقة، هل يمكنك مشاركة ${a} هنا إن أمكن؟`, fine: "(تكفي صورة)", neutral: "صورة أو مستند عن حالتك" },
+  ru: { frame: (a) => `Чтобы дать вам точный ответ, не могли бы вы прислать ${a} сюда, если получится?`, fine: "(достаточно фото)", neutral: "фото или документ по вашему случаю" },
+  tr: { frame: (a) => `Size doğru bir yanıt verebilmemiz için, mümkünse ${a} buradan paylaşabilir misiniz?`, fine: "(fotoğraf yeterli)", neutral: "durumunuzla ilgili bir fotoğraf veya belge" },
+  es: { frame: (a) => `Para darte una respuesta precisa, ¿podrías compartir ${a} aquí, si puedes?`, fine: "(una foto basta)", neutral: "una foto o un documento sobre tu caso" },
+  zh: { frame: (a) => `为了给您更准确的答复，方便的话可以在这里发送${a}吗？`, fine: "（一张照片即可）", neutral: "与您情况相关的照片或文件" },
+  ja: { frame: (a) => `より正確にお答えするため、可能でしたら${a}をこちらで共有していただけますか？`, fine: "（写真で構いません）", neutral: "ご状況に関する写真または書類" },
+};
+
+/** The fixed photo sentence. `ask` is the owner's text, used exactly; without it, the neutral default in this language. */
+export function photoSentence(language: FallbackLanguage, ask?: string): string {
+  const f = PHOTO_FRAMES[language];
+  const given = ask && ask !== NEUTRAL_PHOTO_ASK ? ask.trim() : "";
+  const what = given ? (ASKS.photo.test(given) ? given : `${given} ${f.fine}`) : f.neutral;
+  return f.frame(what);
+}
+
+
 /** Fixed sentences, added when the reply did not ask. Same languages as the safe fallback. */
 export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, string>> = {
   en: {
@@ -586,7 +616,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "Roughly when would you like to come?",
     contact: "What is the best number to reach you on? Please include the country code, so we can reach you wherever you are.",
     contact_check: "That number doesn't look quite right. Could you double-check it, including the country code?",
-    photo: "If you can, a photo would help us give you an accurate answer. Could you share one here?",
+    photo: "",
     next: "Our team will contact you on the number you gave to take this forward.",
     wind_down: "You're welcome. We're here if anything else comes to mind.",
   },
@@ -596,7 +626,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "متى تفكر تقريباً في القدوم؟",
     contact: "ما أفضل رقم للتواصل معك؟ يُرجى كتابته بالصيغة الدولية مع رمز البلد، حتى نتمكن من الوصول إليك أينما كنت.",
     contact_check: "يبدو أن هذا الرقم غير صحيح. هل يمكنك التأكد منه مع رمز البلد؟",
-    photo: "إن أمكن، ستساعدنا صورة على إعطائك إجابة دقيقة. هل يمكنك مشاركتها هنا؟",
+    photo: "",
     next: "سيتواصل معك فريقنا على الرقم الذي شاركته لمتابعة الخطوات التالية.",
     wind_down: "على الرحب والسعة. نحن هنا إن خطر لك أي شيء آخر.",
   },
@@ -606,7 +636,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "Когда вы планируете приехать?",
     contact: "По какому номеру с вами лучше связаться? Укажите его, пожалуйста, в международном формате с кодом страны, чтобы мы могли дозвониться, где бы вы ни были.",
     contact_check: "Похоже, в номере ошибка. Не могли бы вы проверить его вместе с кодом страны?",
-    photo: "Если можно, фото поможет нам дать вам точный ответ. Не могли бы вы прислать его сюда?",
+    photo: "",
     next: "Наша команда свяжется с вами по указанному номеру, чтобы обсудить следующие шаги.",
     wind_down: "Пожалуйста. Мы здесь, если появится что-то ещё.",
   },
@@ -616,7 +646,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "Yaklaşık ne zaman gelmeyi düşünüyorsunuz?",
     contact: "Size ulaşabileceğimiz en iyi numara hangisi? Size nerede olursanız olun ulaşabilmemiz için lütfen ülke koduyla birlikte uluslararası formatta yazın.",
     contact_check: "Bu numara pek doğru görünmüyor. Ülke koduyla birlikte kontrol edebilir misiniz?",
-    photo: "Mümkünse bir fotoğraf, size doğru bir yanıt vermemize yardımcı olur. Buradan paylaşabilir misiniz?",
+    photo: "",
     next: "Ekibimiz sonraki adımlar için verdiğiniz numaradan sizinle iletişime geçecek.",
     wind_down: "Rica ederiz. Aklınıza başka bir şey gelirse buradayız.",
   },
@@ -626,7 +656,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "¿Más o menos cuándo te gustaría venir?",
     contact: "¿Cuál es el mejor número para contactarte? Escríbelo, por favor, en formato internacional con el código de país, para que podamos localizarte estés donde estés.",
     contact_check: "Ese número no parece del todo correcto. ¿Podrías revisarlo, incluido el código de país?",
-    photo: "Si puedes, una foto nos ayudaría a darte una respuesta precisa. ¿Podrías compartirla aquí?",
+    photo: "",
     next: "Nuestro equipo se pondrá en contacto contigo en el número que nos diste para seguir adelante.",
     wind_down: "Con gusto. Aquí estamos si se te ocurre cualquier otra cosa.",
   },
@@ -636,7 +666,7 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "您大概打算什么时候过来？",
     contact: "方便留一个最容易联系到您的电话号码吗？请写成带国家代码的国际格式，这样无论您在哪里我们都能联系到您。",
     contact_check: "这个号码看起来不太对。能否连同国家代码再确认一下？",
-    photo: "如果方便的话，一张照片能帮助我们给您更准确的答复。可以在这里发一张吗？",
+    photo: "",
     next: "我们的团队会通过您留下的号码与您联系，继续下一步。",
     wind_down: "不客气。如果您还想到什么，我们随时都在。",
   },
@@ -646,11 +676,15 @@ export const LEAD_STEP_SENTENCES: Record<FallbackLanguage, Record<LeadStepItem, 
     timing: "だいたいいつ頃お越しになる予定ですか？",
     contact: "ご連絡に一番よい電話番号を教えていただけますか？どこにいらしても私たちから連絡できるよう、国番号付きの国際形式でお願いします。",
     contact_check: "その番号は正しくないかもしれません。国番号も含めて、もう一度ご確認いただけますか？",
-    photo: "可能でしたら、写真があるとより正確にお答えできます。こちらで共有していただけますか？",
+    photo: "",
     next: "次のステップについて、いただいた番号にチームからご連絡いたします。",
     wind_down: "どういたしまして。ほかに何かあれば、いつでもお知らせください。",
   },
 };
+// The neutral default, per language; a tenant's own words go through photoSentence().
+(Object.keys(LEAD_STEP_SENTENCES) as FallbackLanguage[]).forEach((l) => {
+  LEAD_STEP_SENTENCES[l].photo = photoSentence(l);
+});
 
 /** The second wind-down line, for when the first was just sent. */
 export const WIND_DOWN_ALTERNATE: Record<FallbackLanguage, string> = {
@@ -1138,7 +1172,7 @@ function checkOnly(reply: string): string | null {
 export function ensureLeadStep(
   reply: string,
   step: LeadStep,
-  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReply?: string }
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReply?: string; photoAsk?: string }
 ): { reply: string; outcome: LeadStepOutcome } {
   if (!step) return { reply, outcome: "not_needed" };
   const latest = context.visitorMessages[context.visitorMessages.length - 1] ?? "";
@@ -1165,7 +1199,7 @@ export function ensureLeadStep(
   }
   const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
-  const sentence = LEAD_STEP_SENTENCES[language][step.item];
+  const sentence = step.item === "photo" ? photoSentence(language, context.photoAsk) : LEAD_STEP_SENTENCES[language][step.item];
   if (step.item === "wind_down") {
     // Never the same line twice in a row, the fixed one included.
     const line = sameWords(sentence, context.previousReply ?? "") ? WIND_DOWN_ALTERNATE[language] : sentence;

@@ -425,14 +425,14 @@ const COVERAGE_DIMENSIONS: CoverageDimension[] = [
     id: "photos",
     source: "case",
     trigger:
-      /\b(?:x-?ray|scan|ct|panoramic|assess|assessment|evaluate|evaluation|examine|examination|bone (?:density|loss|graft)|gum|consultation)\b/i,
+      /\b(?:scan|assess|assessment|evaluate|evaluation|examine|examination|inspection|survey|photos?|documents?|consultation)\b/i,
     // A photo that has actually ARRIVED settles this without a model
     // call and without any language at all — the route writes this
     // marker itself. The rest is the English fallback, which only
     // applies when the classifier could not be reached.
     covered:
-      /\[Photo attached:|\b(?:here(?:'s| is| are)|sending|i(?:'ll| will) send|attached)\b[^.?!]{0,40}\b(?:photo|picture|image|x-?ray|scan)\b|\bno (?:photos?|pictures?|x-?rays?)\b|\bi don'?t have (?:a |any )?(?:photo|picture|x-?ray|scan)/i,
-    need: "a photo or X-ray of their own case, so the team can actually see what they are dealing with",
+      /\[Photo attached:|\b(?:here(?:'s| is| are)|sending|i(?:'ll| will) send|attached)\b[^.?!]{0,40}\b(?:photo|picture|image|document|scan)\b|\bno (?:photos?|pictures?|documents?)\b|\bi don'?t have (?:a |any )?(?:photo|picture|document|scan)/i,
+    need: "a photo or document about their own case, so the team can actually see what they are dealing with",
     because:
       "this business cannot judge what is possible or what it costs without seeing the case, and a quote given blind is one the team has to take back",
     askOnce: true,
@@ -616,7 +616,9 @@ export function assessCoverage(
    * Undefined means the model could not be asked, and the old word
    * matching applies - which is exactly today's behaviour, not worse.
    */
-  answeredFor?: ReadonlySet<string>
+  answeredFor?: ReadonlySet<string>,
+  /** What to ask this visitor to send, in the owner's words (lib/photo-request.ts). Absent: the neutral need. */
+  photoAsk?: string
 ): Coverage {
   const assistantText = history
     .filter((t) => t.role === "assistant")
@@ -665,7 +667,11 @@ export function assessCoverage(
         if (d.askOnce && !answeredFor) return false;
         return answeredFor ? !answeredFor.has(d.id) : !d.covered.test(userText);
       })
-      .map(({ id, need, because }) => ({ id, need, because })),
+      .map(({ id, need, because }) => ({
+        id,
+        need: id === "photos" && photoAsk ? `${photoAsk} (the owner's own words; say it in the visitor's language), so the team can actually see what they are dealing with` : need,
+        because,
+      })),
   };
 }
 
@@ -1010,7 +1016,9 @@ export function buildConversationStateBlock(
   /** What the visitor has already given: never asked again. */
   collected: LeadItem[] = [],
   /** When the team may be named this turn; see lib/team-mentions.ts. Absent: no line. */
-  teamAllowed: { handoff: boolean; closing: boolean } | null = null
+  teamAllowed: { handoff: boolean; closing: boolean } | null = null,
+  /** What to ask this visitor to send, in the owner's words; absent: the neutral default. */
+  photoAsk?: string
 ): string | null {
   const offers = extractPriorOffers(history);
   const impatience = signals
@@ -1040,7 +1048,7 @@ export function buildConversationStateBlock(
   // hesitation rules exist to prevent.
   const checkCoverage = isNearingClose(history) && !hesitation.hesitating;
   const { gaps } = checkCoverage
-    ? assessCoverage(history, entries, relevantFor, answeredFor)
+    ? assessCoverage(history, entries, relevantFor, answeredFor, photoAsk)
     : { gaps: [] as CoverageGap[] };
 
   // Nothing left to establish, and the lead is reachable. Silence here is
@@ -1201,7 +1209,7 @@ export function buildConversationStateBlock(
 
   // The next lead detail, decided in code (lib/lead-steps.ts).
   if (reflection) lines.push(...reflectionLines(reflection));
-  if (leadStep) lines.push(...leadStepLines(leadStep));
+  if (leadStep) lines.push(...leadStepLines(leadStep, photoAsk));
   else if (mustLead) lines.push("", LEAD_LINE);
   lines.push(...collectedLines(collected));
   // Closed asks (docs/conversation-spec.md): said in the state block, and
@@ -1210,7 +1218,7 @@ export function buildConversationStateBlock(
     lines.push("", "The visitor declined to give a number. Never ask for a number, WhatsApp, e-mail or any contact detail again, in any form, and do not say the team will call them. Keep helping with what they ask.");
   }
   if (photoPutOff(history)) {
-    lines.push("", "The visitor did not send the photo. Do not mention a photo, a picture, an X-ray or a scan again unless they bring it up.");
+    lines.push("", "The visitor did not send the photo. Do not mention a photo, a picture, a document or a scan again unless they bring it up.");
   }
   if (teamAllowed) lines.push(
       ...teamLines(teamAllowed),

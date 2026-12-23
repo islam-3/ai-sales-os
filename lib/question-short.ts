@@ -47,13 +47,13 @@ Rules:
 
 2. Keep ONLY the question. Everything the customer said about themselves goes: their name, anyone else's name, their age, their job, their city or country, their medical history, their family, their travel dates, their budget, how they found the business. If removing a detail changes what is being asked, keep what is being asked and drop the detail — "my husband and I fly in on the 3rd, is the hotel included?" becomes "is the hotel included in the price?".
 
-3. Keep what the question is ABOUT. A question about implants stays about implants. Do not generalise it into "a question about pricing".
+3. Keep what the question is ABOUT. A question about the warranty stays about the warranty. Do not generalise it into "a question about pricing".
 
 4. One line, as short as it can be while still being a complete question. Under 100 characters.
 
 5. If the customer asked more than one thing, take the first.
 
-6. Write it the way a customer would ask it, not the way a business would file it. "how much do implants cost?" not "pricing enquiry — dental implants".`;
+6. Write it the way a customer would ask it, not the way a business would file it. "how much does the premium plan cost?" not "pricing enquiry — premium plan".`;
 
 /** A digit run long enough to be a phone number, an age plus a year, or a date. */
 const DIGIT_RUN = /\d{4,}/;

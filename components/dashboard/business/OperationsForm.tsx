@@ -14,6 +14,7 @@ import { suggestedLeadLanguage } from "@/lib/lead-language";
 import { LanguageMultiPicker, LanguagePicker } from "@/components/dashboard/LanguagePicker";
 import { resolveLanguageCode } from "@/lib/languages";
 import { updateBusinessSettings } from "@/app/dashboard/business/actions";
+import { MAX_PHOTO_ROWS, NEUTRAL_PHOTO_ASK, parsePhotoRequests, type PhotoRequestRow } from "@/lib/photo-request";
 
 export function OperationsForm({ initial }: { initial: TenantSettings }) {
   const router = useRouter();
@@ -29,6 +30,11 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
   // "auto" is "not set": the assistant judges from the business's own information.
   const photoChoice = (v: boolean | undefined) => (v === true ? "yes" : v === false ? "no" : "auto");
   const [askForPhoto, setAskForPhoto] = useState(photoChoice(initial.ask_for_photo));
+  // What to ask for, per service, in the owner's own words (used when the answer above is yes).
+  const [photoRows, setPhotoRows] = useState<PhotoRequestRow[]>(initial.photo_requests?.rows ?? []);
+  const [photoDefault, setPhotoDefault] = useState(initial.photo_requests?.default_ask ?? "");
+  const photoRequestsValue = () => parsePhotoRequests({ rows: photoRows, default_ask: photoDefault });
+  const photoRequestsKey = (v: unknown) => JSON.stringify(parsePhotoRequests(v) ?? null);
   // Pre-filled from the first spoken language the FIRST time this is seen,
   // as a suggestion the owner can change. Not bound to that field: it
   // answers a different question, and reordering "languages spoken" must
@@ -52,6 +58,7 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
     serviceArea !== (initial.service_area ?? "") ||
     currency !== (initial.currency ?? "") ||
     askForPhoto !== photoChoice(initial.ask_for_photo) ||
+    photoRequestsKey({ rows: photoRows, default_ask: photoDefault }) !== photoRequestsKey(initial.photo_requests) ||
     leadLanguage !== (initial.lead_language ?? resolveLanguageCode(suggestedLeadLanguage(initial)) ?? "en") ||
     chatLanguage !== (initial.chat_language ?? resolveLanguageCode(suggestedLeadLanguage(initial)) ?? "en");
 
@@ -78,6 +85,8 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
         currency: currency,
         // undefined is dropped by the parser: back to "not set".
         ask_for_photo: askForPhoto === "yes" ? true : askForPhoto === "no" ? false : undefined,
+        // Always sent, so clearing the list clears it; empty rows are dropped by the parser.
+        photo_requests: photoRequestsValue(),
         lead_language: leadLanguage,
         chat_language: chatLanguage,
       });
@@ -223,6 +232,79 @@ export function OperationsForm({ initial }: { initial: TenantSettings }) {
             needs before following up.
           </p>
         </div>
+
+        {askForPhoto === "yes" && (
+          <div className="flex flex-col gap-2">
+            <Label className="text-xs text-muted-foreground">What to ask visitors to send</Label>
+            <p className="text-xs text-muted-foreground">
+              One row per service: the service name, then what to ask visitors to send, in your own
+              words. The assistant uses the row whose service the visitor is talking about, and says
+              it in the visitor&apos;s language. In the service name you can list the words visitors
+              use, e.g. &quot;Dental: teeth, implants, crowns&quot;. Example: &quot;Hair transplant&quot; &rarr;
+              &quot;photos of your scalp from the top, front and back&quot;.
+            </p>
+            {photoRows.map((row, i) => (
+              <div key={i} className="flex flex-col gap-1.5 sm:flex-row sm:items-start">
+                <Input
+                  aria-label={`Service ${i + 1}`}
+                  value={row.service}
+                  onChange={(e) => {
+                    set(setPhotoRows)(photoRows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)));
+                  }}
+                  placeholder="Service, e.g. Dental treatment"
+                  maxLength={120}
+                  className="sm:max-w-[14rem]"
+                />
+                <Textarea
+                  aria-label={`What to ask for, service ${i + 1}`}
+                  value={row.ask}
+                  onChange={(e) => {
+                    set(setPhotoRows)(photoRows.map((r, j) => (j === i ? { ...r, ask: e.target.value } : r)));
+                  }}
+                  placeholder="e.g. photos of your teeth, or an X-ray if you have one"
+                  maxLength={300}
+                  rows={2}
+                  className="sm:max-w-[28rem]"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => set(setPhotoRows)(photoRows.filter((_, j) => j !== i))}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+            {photoRows.length < MAX_PHOTO_ROWS && (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => set(setPhotoRows)([...photoRows, { service: "", ask: "" }])}
+                >
+                  Add a service
+                </Button>
+              </div>
+            )}
+            <Label htmlFor="photo-default" className="text-xs text-muted-foreground">
+              Any other service
+            </Label>
+            <Textarea
+              id="photo-default"
+              value={photoDefault}
+              onChange={(e) => set(setPhotoDefault)(e.target.value)}
+              placeholder={NEUTRAL_PHOTO_ASK}
+              maxLength={300}
+              rows={2}
+              className="sm:max-w-[28rem]"
+            />
+            <p className="text-xs text-muted-foreground">
+              Used when no row matches. Left empty, the assistant asks for &quot;{NEUTRAL_PHOTO_ASK}&quot;.
+            </p>
+          </div>
+        )}
       </SectionCard>
     </form>
   );

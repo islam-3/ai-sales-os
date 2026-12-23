@@ -23,7 +23,7 @@
 //
 // Pure. Tested in scripts/test-photo-order.ts.
 
-import { ASKS, LEAD_STEP_SENTENCES, hasNumber, languageFor, withoutOwnLines, type LeadItem } from "./lead-steps";
+import { ASKS, hasNumber, languageFor, photoSentence, withoutOwnLines, type LeadItem } from "./lead-steps";
 import { splitSentences } from "./punctuation";
 
 type Turn = { role: string; content: string };
@@ -101,7 +101,7 @@ export type PhotoShape = {
 /** The reply with the photo ask where it may be; see the header. */
 export function shapePhotoAsk(
   reply: string,
-  ctx: { contactOpen: boolean; offered: boolean; photoRequired: boolean; visitorMessages: string[]; chatLanguage?: string | null }
+  ctx: { contactOpen: boolean; offered: boolean; photoRequired: boolean; visitorMessages: string[]; chatLanguage?: string | null; photoAsk?: string }
 ): PhotoShape {
   const none: PhotoShape = { reply, dropped: [], replaced: [], needContact: false };
   const asks = photoAskSentences(reply);
@@ -111,7 +111,7 @@ export function shapePhotoAsk(
   const toDrop = early ? asks : [];
   if (toDrop.length === 0 && toReplace.length === 0) return none;
   const language = toReplace.length ? languageFor(reply, ctx.visitorMessages, ctx.chatLanguage) : null;
-  const fixed = language ? LEAD_STEP_SENTENCES[language].photo : null;
+  const fixed = language ? photoSentence(language, ctx.photoAsk) : null;
   if (toReplace.length && !fixed) return none;
 
   let placed = false;

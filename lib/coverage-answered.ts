@@ -52,7 +52,7 @@ health — they have said something about their medical situation: a condition, 
 photos — they have ANSWERED about sending pictures or scans of their own case, in any way: they have sent one, said they will send one, said they do not have one, or said no. A refusal counts. Only false if the subject has not been settled by them at all.
 
 Judge this one FROM THE ASSISTANT'S words:
-photos_requested — the assistant has already asked the visitor to send a picture, photo, X-ray or scan of their own case. True if it has been asked even once, however gently.
+photos_requested — the assistant has already asked the visitor to send a picture, photo, document or scan of their own case. True if it has been asked even once, however gently.
 
 The conversation may be in any language. Judge what was said, not which words were used.`;
 

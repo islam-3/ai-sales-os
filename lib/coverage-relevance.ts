@@ -70,7 +70,7 @@ const PROBES: { id: CoverageDimensionId; text: string }[] = [
      * whatever it calls the thing it needs to see.
      */
     id: "photos",
-    text: "The individual case has to be seen before it can be assessed: photographs of the affected area, an X-ray or a scan, because the condition of the tissue, the bone or the existing structure decides what treatment is possible and what it will cost.",
+    text: "The individual case has to be seen before it can be assessed: photographs or documents of it, because its actual condition decides what is possible and what it will cost.",
   },
 ];
 
