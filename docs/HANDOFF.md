@@ -53,6 +53,60 @@ workflows, so the health check can reach you.
 
 ---
 
+## 0.5 R19: industry wording out of the code (2026-12-23)
+
+Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
+89% of input tokens read from the cache). Receipts: `docs/r19-round-2026-12-23.md`,
+`docs/r19-persona-run-2026-12-23.md`, `docs/r19-persona-run-2026-12-23-b.md`.
+
+- **What to ask visitors to send is the owner's setting.** `ask_for_photo`
+  (yes/no) still decides whether the assistant asks at all. When yes, the
+  Business page (Operations) holds a list `settings.photo_requests`: one row
+  per service (service name, optionally with the words visitors use, then
+  what to ask for in the owner's words) plus a default row (`lib/photo-request.ts`).
+  The row is picked from the conversation with no model call (`pickPhotoAsk`);
+  the fixed photo sentence, the state-block step line and the coverage need
+  use its text exactly; empty list: "a photo or document about your case".
+  Written on prof-clinic and test-clinic (dental, hair transplant, aesthetics,
+  bariatric, default); test-realty has photos off.
+- **Group C and B of the R19 classification are done:** photo trigger, need
+  text, coverage probe, fixed sentences, count units (any unit after a figure),
+  and the ten dental examples in prompts. R19 static scan: 23 hits -> 9, all
+  legitimate detection lists and signup text (group A).
+- **Photo counted as asked only on a real ask** (`asksItem`, `photoAskedIn`):
+  a caveat naming the photos had closed the hair conversation without asking.
+- **First reply asks nothing personal:** the name ask is stripped, and the
+  reply ends on "What would you like help with?" (`withoutNameAsks`,
+  `ensureHelpQuestion`); a price first message keeps the name as its light question.
+- **Checker:** R23 (no dental or medical words for a tenant that is not a
+  clinic, 7 languages), R24 (photos off: no photo or document ask, no WhatsApp
+  photo line), R25 (the photo ask matches the conversation's service row). The
+  checker reads the tenant read-only; `--no-tenant` skips R23-R25. Persona 16
+  (hair transplant) added to the suite (16 personas, about $0.36).
+- **Limit:** the owner's words are inserted as written; they are not translated.
+
+## 0.6 Open list (batch fixes, not blocking)
+
+Small conversation faults go on this list and are fixed in batches, not one
+round per fault.
+
+1. **R5:** a reply to "Can I talk to a real person?" gives contact details
+   but no next step (persona 08, reply 1, `persona-suite-2026-12-23-b.md`).
+   The first-reply help question did not appear; cause not found (offline the
+   helpers keep it). Needs one diagnostic run with the stages logged.
+2. **R13:** the model's own "have the team contact you" sentence next to our
+   closing line (hair persona, reply 9): `withoutTeamMentions` should rewrite
+   or drop it when the closing step is present.
+3. **Translate the `photo_requests` rows once at save time** into the 7
+   languages (reuse the greeting translation and approval mechanism), so an
+   Arabic visitor never sees English words inside the Arabic sentence.
+4. **Spanish wording:** "Queremos que podamos orientarte" (fixed sentence).
+5. **Native review of all fixed sentences before launch** (7 languages: lead
+   steps, price step, WhatsApp, reach-us, hesitation door, photo frames, help
+   questions).
+
+---
+
 ## 0.4 dropName before ";" and ":" (2026-12-22)
 
 Merged to `master` (`9f4991e`). `dropName` now also removes a name before
