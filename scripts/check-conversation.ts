@@ -16,7 +16,8 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { RULES, checkConversation, checkLeadCard, industryWordsInCode, type LeadRow, type Turn, type Violation } from "../lib/conversation-rules";
+import { RULES, checkConversation, checkLeadCard, industryWordsInCode, type LeadRow, type TenantContext, type Turn, type Violation } from "../lib/conversation-rules";
+import { parseTenantSettings } from "../lib/tenant-settings";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
@@ -125,9 +126,26 @@ async function main() {
     process.exit(2);
   }
 
+  // R23-R25 need the tenant: its industry, its photo answer and its rows (read-only).
+  const tenants = new Map<string, TenantContext | null>();
+  const CLINIC = /dental|dentist|medical|clinic|cosmetic|aesthetic|surgery|health|hospital|veterinar|hair|orthodont|dermat/i;
+  const tenantOf = async (conv: Conversation): Promise<TenantContext | null> => {
+    const slug = conv.label.match(/\[([a-z0-9-]+)\]/)?.[1] ?? conv.source.split(" ")[0];
+    if (!/^[a-z0-9-]+$/.test(slug)) return null;
+    if (!tenants.has(slug)) {
+      const { supabaseServer } = await import("../lib/supabase-server");
+      const { data } = await supabaseServer.from("tenants").select("industry, settings").eq("slug", slug).maybeSingle();
+      const settings = data ? parseTenantSettings(data.settings) : null;
+      tenants.set(slug, data && settings ? { clinic: CLINIC.test(String(data.industry ?? "")), photos: settings.ask_for_photo, photoRequests: settings.photo_requests } : null);
+    }
+    return tenants.get(slug) ?? null;
+  };
+  const tenantFor = new Map<Conversation, TenantContext | null>();
+  for (const conv of conversations) tenantFor.set(conv, flag("static") || flag("no-tenant") ? null : await tenantOf(conv).catch(() => null));
+
   const all: { conv: Conversation; violations: Violation[] }[] = conversations.map((conv) => {
     const photoSent = conv.turns.some((t) => t.role === "user" && t.content.includes("[Photo attached:"));
-    const violations = checkConversation(conv.turns, { photoSent });
+    const violations = checkConversation(conv.turns, { photoSent, tenant: tenantFor.get(conv) ?? undefined });
     if (conv.lead !== undefined) violations.push(...checkLeadCard(conv.turns, conv.lead));
     return { conv, violations };
   });

@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RULES, checkConversation, checkLeadCard, industryWordsInCode, type Turn } from "../lib/conversation-rules";
+import { RULES, checkConversation, checkLeadCard, industryWordsInCode, type TenantContext, type Turn } from "../lib/conversation-rules";
 import { LEAD_STEP_SENTENCES, WHATSAPP_SENTENCES } from "../lib/lead-steps";
 
 let bad = 0;
@@ -29,7 +29,7 @@ const NUMBER_ASK = LEAD_STEP_SENTENCES.en.contact;
 
 // ── The list of rules ───────────────────────────────────────────────
 console.log("The rules");
-check("R1 to R22, once each", RULES.map((r) => r.id).join() === Array.from({ length: 22 }, (_, i) => `R${i + 1}`).join());
+check("R1 to R25, once each", RULES.map((r) => r.id).join() === Array.from({ length: 25 }, (_, i) => `R${i + 1}`).join());
 check("every rule says what holds it in code, or that nothing does", RULES.every((r) => r.enforced.length > 15 && r.title.length > 10));
 check("rules that need a model are marked manual: price, greeting language", RULES.filter((r) => r.kind === "manual").map((r) => r.id).join() === "R14,R18");
 check("the static and lead-card rules have their own kind", RULES.find((r) => r.id === "R19")!.kind === "static" && RULES.find((r) => r.id === "R20")!.kind === "lead");
@@ -136,6 +136,52 @@ check("the passive run of 2026-12-17: the team named outside the closing is foun
 const passive = receipt("passive-visitor-2026-12-20-e.md", /2026-11-29/);
 check("the passive run of 2026-12-20: the photo after the number, the WhatsApp line after the refusal, nothing repeated", !rules(passive).some((r) => /^R(7|8|10|11|12|13)@/.test(r)), rules(passive).join());
 void WHATSAPP_SENTENCES;
+
+// ── R23-R25: the tenant (R19 round, 2026-12-23) ─────────────────────
+console.log("R23, R24, R25");
+const ROWS = {
+  rows: [
+    { service: "Dental: teeth, implants", ask: "photos of your teeth, or a recent dental X-ray if you have one" },
+    { service: "Hair transplant: hair, scalp", ask: "photos of your scalp from the top, front and back" },
+  ],
+  default_ask: "a photo of the area you are asking about",
+};
+const realty: TenantContext = { clinic: false, photos: false };
+const clinic: TenantContext = { clinic: true, photos: true, photoRequests: ROWS };
+const has2 = (turns: Turn[], t: TenantContext, id: string) => checkConversation(turns, { tenant: t }).some((v) => v.rule === id && v.severity === "violation");
+const conv = (reply: string, visitor = "hello"): Turn[] => [GREETING, V(visitor), A(reply)];
+const MEDICAL: [string, string][] = [
+  ["en", "Dental implants need healthy gums."],
+  ["en", "Our dentist will see you."],
+  ["en", "Please send an X-ray."],
+  ["ar", "تحتاج زراعة الأسنان إلى لثة سليمة."],
+  ["ar", "سيرى الطبيب حالتك."],
+  ["tr", "Diş eti sağlığınız önemli."],
+  ["tr", "Röntgen göndermeniz yeterli."],
+  ["ru", "Нужен рентген челюсти."],
+  ["ru", "Наш стоматолог вам поможет."],
+  ["es", "Necesitamos una radiografía de la mandíbula."],
+  ["es", "Nuestro dentista le atenderá."],
+  ["zh", "我们的牙医会联系您。"],
+  ["zh", "请发送牙龈的照片。"],
+  ["ja", "歯科医師がご連絡します。"],
+  ["ja", "レントゲンをお送りください。"],
+];
+for (const [lang, text] of MEDICAL) check(`R23 ${lang}: "${text.slice(0, 30)}" for a tenant that is not a clinic`, has2(conv(text), realty, "R23") && !has2(conv(text), clinic, "R23"));
+check("R23: a realty reply with no medical word is clean", !has2(conv("We have three bedrooms near the sea. When would you like to view them?"), realty, "R23"));
+check("R23: 'implant' inside another word is not enough for 'impl'", !has2(conv("We will implement the plan on Monday."), realty, "R23"));
+check("R23: not checked without a tenant", !has(conv("Dental implants need healthy gums."), "R23"));
+check("R24: a photo ask when photos are off", has2(conv("Could you share a photo of the apartment you like?"), realty, "R24"));
+check("R24: a document ask when photos are off", has2(conv("Could you send a photo or a recent report?"), realty, "R24"));
+check("R24: our WhatsApp photo line when photos are off", has2(conv(`Thanks. ${WHATSAPP_SENTENCES.en.replace("{number}", "+90 542 150 2222")}`), realty, "R24"));
+check("R24: no ask, no violation", !has2(conv("We have three bedrooms near the sea. When would you like to view them?"), realty, "R24"));
+check("R24: a clinic that asks for photos is fine", !has2(conv("Could you share a photo of your teeth?"), clinic, "R24"));
+check("R25: the scalp row, a reply about teeth", has2(conv("Could you share a photo of your teeth so we can help?", "I want a hair transplant"), clinic, "R25"));
+check("R25: the scalp row, the owner's words exactly", !has2(conv("To give you an accurate answer, could you share photos of your scalp from the top, front and back here, if you can?", "I want a hair transplant"), clinic, "R25"));
+check("R25: the dental row, the owner's words", !has2(conv("Could you share photos of your teeth, or a recent dental X-ray if you have one?", "I need implants"), clinic, "R25"));
+check("R25: the default row, a reply about teeth", has2(conv("Could you share a photo of your teeth?", "do you do laser skin care?"), clinic, "R25"));
+check("R25: the dental row, a reply about a scalp", has2(conv("Could you share photos of your scalp?", "I need implants"), clinic, "R25"));
+check("R25: not checked when the tenant has no rows", !has2(conv("Could you share a photo of your teeth?", "hello"), { clinic: true, photos: true }, "R25"));
 
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);

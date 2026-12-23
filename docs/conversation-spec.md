@@ -28,6 +28,9 @@ Rule ids are stable. The same list is in `lib/conversation-rules.ts` (`RULES`), 
 | R20 | Lead card: name, number (flag if invalid), goal in their words, timing, photo, score (capped if invalid) | in code: visitorGoal, numberLooksInvalid, shownScore (cap); name, number, timing and score are the extraction model's | live sessions only |
 | R21 | The WhatsApp instruction at most once in a reply | in code: onceWhatsapp, ensureWhatsapp/ensureReachUs (they replace the model's own WhatsApp sentences) | checked |
 | R22 | A visitor who refused the number is never asked for it again, in any form; the business WhatsApp number is given once | in code: numberRefused, withoutContactAsks, ensureReachUs, nextLeadStep done('contact') | checked |
+| R23 | A tenant that is not a clinic never gets dental or medical words in a reply (7 languages) | in the prompts and the tenant's own material (R19: no industry wording in code); checked on the reply | checked |
+| R24 | A tenant with photos off never gets a photo or document ask, or our WhatsApp photo line | in code: withPhotoSetting (no photo step), shapePhotoAsk; checked on the reply | checked |
+| R25 | The photo ask matches the service row of the conversation (the owner's words) | in code: pickPhotoAsk, photoSentence; checked on the reply against the tenant's rows | checked |
 
 ## Running the checker
 
@@ -51,3 +54,5 @@ It reads receipts in `docs/` or Supabase (read-only) and lists each violation by
 - **R4:** two lead items in one question is a prompt behaviour, not code.
 - **R19:** a convention, not enforced; classified in `docs/r19-classification-2026-12-21.md` (a separate round).
 - Receipts before 2026-12-14 predate several fixes, so old receipts show many violations by design.
+
+- **R23-R25, decided 2026-12-23 (R19 round):** what to ask visitors to send comes from the owner's `photo_requests` list (one row per service plus a default); `ask_for_photo` yes/no still decides whether to ask at all. The checker reads the tenant (industry, photo answer, rows) from the database, read-only, and skips R23-R25 when it cannot (`--no-tenant`).

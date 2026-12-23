@@ -44,6 +44,7 @@ import {
 } from "./lead-steps";
 import { hasValidPhone, numberLooksInvalid } from "./phone-number";
 import { contactOpen, documentOnly, photoAskSentences, visitorOfferedPhoto } from "./photo-order";
+import { pickPhotoAsk, type PhotoRequests } from "./photo-request";
 import { splitSentences } from "./punctuation";
 import { withoutRepeatedStatements } from "./said-before";
 import { MAX_HANDOFF_REPLIES, TEAM_MENTION } from "./team-mentions";
@@ -78,6 +79,9 @@ export const RULES: RuleInfo[] = [
   { id: "R20", title: "Lead card: name, number (flag if invalid), goal in their words, timing, photo, score (capped if invalid)", kind: "lead", enforced: "in code: visitorGoal, numberLooksInvalid, shownScore (cap); name, number, timing and score are the extraction model's" },
   { id: "R21", title: "The WhatsApp instruction at most once in a reply", kind: "auto", enforced: "in code: onceWhatsapp, ensureWhatsapp/ensureReachUs (they replace the model's own WhatsApp sentences)" },
   { id: "R22", title: "A visitor who refused the number is never asked for it again, in any form; the business WhatsApp number is given once", kind: "auto", enforced: "in code: numberRefused, withoutContactAsks, ensureReachUs, nextLeadStep done('contact')" },
+  { id: "R23", title: "A tenant that is not a clinic never gets dental or medical words in a reply (7 languages)", kind: "auto", enforced: "in the prompts and the tenant's own material (R19: no industry wording in code); checked on the reply" },
+  { id: "R24", title: "A tenant with photos off never gets a photo or document ask, or our WhatsApp photo line", kind: "auto", enforced: "in code: withPhotoSetting (no photo step), shapePhotoAsk; checked on the reply" },
+  { id: "R25", title: "The photo ask matches the service row of the conversation (the owner's words)", kind: "auto", enforced: "in code: pickPhotoAsk, photoSentence; checked on the reply against the tenant's rows" },
 ];
 
 export type Violation = {
@@ -135,7 +139,24 @@ function itemsAsked(reply: string): LeadItem[] {
 }
 
 
-export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean } = {}): Violation[] {
+/** What the checker needs to know about the tenant for R23-R25; absent: those rules are skipped. */
+export type TenantContext = { clinic: boolean; photos: boolean | undefined; photoRequests?: PhotoRequests };
+
+/** Dental and medical words, in the 7 languages (R23). Latin ones at a word start; the others anywhere. */
+const MEDICAL_WORDS = new RegExp(
+  [
+    "\\b(?:teeth|tooth|dental|dentist\\w*|implants?|x-?rays?|gums?|jaws?|orthodont\\w*|dentures?|veneers?|root canal|bone graft|surgery|surgical|surgeon\\w*|patients?|medical|doctors?|physicians?|clinic)\\b",
+    "أسنان|الأسنان|سن\\s|طبيب|أطباء|أشعة|لثة|اللثة|الفك|زراعة|مريض|مرضى|عيادة|جراح|تقويم",
+    "зуб|стоматолог|имплант|рентген|десн|челюст|ортодонт|пациент|клиник|хирург|врач",
+    "\\bdiş|implant|röntgen|çene|ortodon|hasta\\b|hastalar|klinik|cerrah|doktor|hekim",
+    "\\b(?:diente|dientes|dental|dentista|implantes?|radiograf\\w*|encías?|mandíbula|ortodoncia|pacientes?|clínica|cirugía|cirujano|médico|doctor\\w*)\\b",
+    "牙|口腔|种植|X\\s?光|颌|正畸|患者|病人|诊所|手术|医生",
+    "歯|インプラント|レントゲン|あご|顎|矯正|患者|クリニック|手術|医師|医者",
+  ].join("|"),
+  "iu"
+);
+
+export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean; tenant?: TenantContext } = {}): Violation[] {
   const out: Violation[] = [];
   const add = (rule: string, reply: number, detail: string, severity: Violation["severity"] = "violation") => out.push({ rule, reply, detail, severity });
 
@@ -251,6 +272,36 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean 
     if (numberRefused(hist)) {
       const ask = splitSentences(bare).find((x) => ASKS.contact.test(x));
       if (ask) add("R22", r.n, `asks for a number after they refused: "${ask.trim().slice(0, 100)}"`);
+    }
+    // R23: no dental or medical words for a tenant that is not a clinic.
+    if (opts.tenant && !opts.tenant.clinic) {
+      const m = MEDICAL_WORDS.exec(text);
+      if (m) add("R23", r.n, `a dental or medical word for a tenant that is not a clinic: "${m[0]}" in "${text.slice(Math.max(0, m.index - 40), m.index + 40).replace(/\s+/g, " ")}"`);
+    }
+    // R24: photos off: no photo or document ask, no WhatsApp photo line.
+    if (opts.tenant && opts.tenant.photos === false) {
+      const ask = photoAskSentences(bare)[0] ?? splitSentences(bare).find((x) => QUESTION.test(x) && ASKS.photo.test(x));
+      if (ask) add("R24", r.n, `asks for a photo or document although photos are off: "${ask.trim().slice(0, 100)}"`);
+      if (Object.values(WHATSAPP_SENTENCES).some((x) => text.includes(x.split("{number}")[0]))) add("R24", r.n, "our WhatsApp photo line although photos are off");
+    }
+    // R25: the photo ask names the conversation's row, not another service's.
+    if (opts.tenant && opts.tenant.photos !== false && opts.tenant.photoRequests) {
+      const cfg = opts.tenant.photoRequests;
+      const picked = pickPhotoAsk(cfg, userTexts(hist), hist.filter((t) => t.role === "assistant").map((t) => t.content));
+      const asks = photoAskSentences(bare);
+      const words = (x: string) => (x.toLowerCase().match(new RegExp("[\\p{L}]{4,}", "gu")) ?? []).map((w) => (w.endsWith("s") ? w.slice(0, -1) : w));
+      const mine = new Set(words(picked.ask));
+      const others = [...cfg.rows.map((row) => row.ask), cfg.default_ask ?? ""].filter((x) => x && x !== picked.ask);
+      // A word is telling only if it is in exactly one ask overall ("your", "photo", "area" are in several).
+      const seen = new Map<string, number>();
+      [picked.ask, ...others].forEach((x) => Array.from(new Set(words(x))).forEach((w) => seen.set(w, (seen.get(w) ?? 0) + 1)));
+      const foreign = new Set<string>();
+      others.forEach((x) => words(x).forEach((w) => { if (!mine.has(w) && seen.get(w) === 1) foreign.add(w); }));
+      for (const a of asks) {
+        if (a.toLowerCase().includes(picked.ask.toLowerCase())) continue;
+        const named = words(a).find((w) => foreign.has(w));
+        if (named) add("R25", r.n, `the photo ask names "${named}", not this conversation's row (${picked.source}: "${picked.ask.slice(0, 60)}"): "${a.trim().slice(0, 100)}"`);
+      }
     }
     const hasOwnLine = Object.values(WHATSAPP_SENTENCES).some((s) => text.includes(s.split("{number}")[0]));
     if (hasOwnLine) {
