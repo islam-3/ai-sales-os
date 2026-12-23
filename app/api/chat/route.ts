@@ -18,8 +18,10 @@ import {
   onceWhatsapp,
   photoPutOff,
   withoutContactAsks,
+  withoutNameAsks,
   withoutPhotoMentions,
   dropName,
+  ensureHelpQuestion,
   ensureLeadStep,
   type LeadStep,
   ensureLeads,
@@ -1076,6 +1078,13 @@ async function handleChat(body: Record<string, unknown>) {
       : (() => {
           let r = timingKept;
           if (refusedNumber || firstReply || priceFirst) r = withoutContactAsks(r);
+          // The first reply asks nothing personal: the name goes too (the price
+          // answer may ask it as its light question), and what is left still
+          // ends on a light question that is not personal.
+          if (firstReply && !priceFirst) {
+            r = withoutNameAsks(r);
+            r = ensureHelpQuestion(r, { visitorMessages: [...(history ?? []).filter((row) => row.role === "user").map((row) => row.content), userContent], chatLanguage: tenant.settings.chat_language }).reply;
+          }
           if (photoClosed) r = withoutPhotoMentions(r);
           return r;
         })();

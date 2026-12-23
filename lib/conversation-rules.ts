@@ -295,8 +295,10 @@ export function checkConversation(allTurns: Turn[], opts: { photoSent?: boolean;
       // A word is telling only if it is in exactly one ask overall ("your", "photo", "area" are in several).
       const seen = new Map<string, number>();
       [picked.ask, ...others].forEach((x) => Array.from(new Set(words(x))).forEach((w) => seen.set(w, (seen.get(w) ?? 0) + 1)));
+      // Ordinary words of any ask ("comfortable", "recent", "front") name no service.
+      const GENERIC = new Set(["comfortable", "sharing", "share", "interested", "recent", "report", "asking", "about", "front", "side", "back", "from", "with", "have", "your", "area", "photo", "picture", "image", "document", "scan", "yourself", "them", "that", "this", "like", "need", "help", "when", "where", "which", "would", "could", "please", "able", "also", "both", "each", "then", "than", "what", "more", "some", "send", "show", "take", "look"]);
       const foreign = new Set<string>();
-      others.forEach((x) => words(x).forEach((w) => { if (!mine.has(w) && seen.get(w) === 1) foreign.add(w); }));
+      others.forEach((x) => words(x).forEach((w) => { if (!mine.has(w) && seen.get(w) === 1 && !GENERIC.has(w) && !GENERIC.has(w.replace(/s$/, ""))) foreign.add(w); }));
       for (const a of asks) {
         if (a.toLowerCase().includes(picked.ask.toLowerCase())) continue;
         const named = words(a).find((w) => foreign.has(w));

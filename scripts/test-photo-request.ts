@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEUTRAL_PHOTO_ASK, matchPhotoRow, parsePhotoRequests, pickPhotoAsk } from "../lib/photo-request";
-import { ASKS, LEAD_STEP_SENTENCES, ensureLeadStep, leadStepLines, photoSentence } from "../lib/lead-steps";
+import { ASKS, HELP_QUESTIONS, LEAD_STEP_SENTENCES, asksItem, ensureHelpQuestion, ensureLeadStep, leadStepLines, nextLeadStep, photoSentence, requiredLeadItems, withoutNameAsks } from "../lib/lead-steps";
+import { checkConversation } from "../lib/conversation-rules";
 import { shapePhotoAsk } from "../lib/photo-order";
 import { assessCoverage } from "../lib/conversation-state";
 import { classifyFigure } from "../lib/reply-accuracy";
@@ -72,6 +73,50 @@ const cov = assessCoverage([{ role: "user", content: "hello" }], [], new Set(["p
 check("the coverage need carries the owner's words", cov.gaps.some((g) => g.id === "photos" && g.need.includes("photos of your scalp")), JSON.stringify(cov.gaps));
 const cov2 = assessCoverage([{ role: "user", content: "hello" }], [], new Set(["photos"]), new Set());
 check("and no dental word without one", cov2.gaps.every((g) => !/x-?ray|teeth|dental/i.test(g.need)), JSON.stringify(cov2.gaps));
+
+console.log("fix 1: a photo is asked only when a reply asks");
+const CAVEAT = "Getting your hairline back is important to you. We'd need to see your photos before we can say whether a transplant is suitable. What's the best number to reach you on, including your country code?";
+check("a caveat that names the photos is not an ask", !asksItem("photo", CAVEAT) && !asksItem("photo", "We'd need to see your X-ray first. Roughly when would you like to come?"));
+check("a real ask is", asksItem("photo", "Could you share photos of your scalp?") && asksItem("photo", photoSentence("en", "photos of your scalp")));
+check("the other items are unchanged", asksItem("name", "What's your name?") && asksItem("contact", "What's the best number to reach you on?") && !asksItem("name", "Hello!"));
+const hair = [
+  { role: "assistant", content: "Hi! We offer hair transplants. What changes have you noticed?" },
+  { role: "user", content: "Hi, I am interested in a hair transplant" },
+  { role: "assistant", content: "May we have your name?" },
+  { role: "user", content: "Ben" },
+  { role: "assistant", content: "What are you hoping will change?" },
+  { role: "user", content: "I want my hairline back" },
+  { role: "assistant", content: CAVEAT },
+  { role: "user", content: "+44 7911 123456" },
+  { role: "assistant", content: "Thanks. When are you planning to come to Istanbul?" },
+  { role: "user", content: "in May" },
+  { role: "assistant", content: "May sounds good, Ben." },
+  { role: "user", content: "ok" },
+];
+const hairStep = nextLeadStep({ history: hair, required: ["name", "timing", "contact", "photo"], known: { name: true, contact: true, photoSent: false }, hesitating: false, hesitationRepeated: false, impatient: false, priceStepDue: false });
+check("hair persona: after the contact and the timing, the photo step fires", hairStep?.item === "photo", JSON.stringify(hairStep));
+const hairLed = ensureLeadStep("May sounds good, Ben.", hairStep, { visitorMessages: ["Hi, I am interested in a hair transplant", "in May"], chatLanguage: "en", photoAsk: "photos of your scalp from the top, front and back" });
+check("and it asks with the scalp row's words", hairLed.reply.includes("photos of your scalp from the top, front and back"), hairLed.reply);
+check("a caveat reply does not satisfy the step in ensureLeadStep", !ensureLeadStep(CAVEAT, { item: "photo", disengaging: false }, { visitorMessages: ["hair"], chatLanguage: "en" }).reply.startsWith(CAVEAT) || ensureLeadStep(CAVEAT, { item: "photo", disengaging: false }, { visitorMessages: ["hair"], chatLanguage: "en" }).outcome !== "model_asked");
+const route2 = read("app/api/chat/route.ts");
+
+console.log("fix 2: no name ask in reply 1");
+check("the name ask goes", withoutNameAsks("We understand. Could you share your name first?") === "We understand.");
+check("a reply that was only the ask is empty", withoutNameAsks("What's your name?") === "");
+for (const l of ["en", "ar", "ru", "tr", "es", "zh", "ja"] as const) {
+  check(`${l}: the help question is not personal and is a question`, /[?？؟]$/.test(HELP_QUESTIONS[l]) && !ASKS.name.test(HELP_QUESTIONS[l]) && !ASKS.contact.test(HELP_QUESTIONS[l]));
+}
+const strippedReply = ensureHelpQuestion(withoutNameAsks("You'd like to start by sharing a photo of your teeth, and that's fine. Could you share your name first?"), { visitorMessages: ["Hi, can I send you a photo of my teeth first?"], chatLanguage: "en" });
+check("after stripping, the reply ends on the light help question", strippedReply.appended && strippedReply.reply.endsWith("What would you like help with?") && !ASKS.name.test(strippedReply.reply), strippedReply.reply);
+check("a reply that still has a question is left alone", !ensureHelpQuestion("Hello. What are you looking for?", { visitorMessages: ["hi"], chatLanguage: "en" }).appended);
+check("the route strips it in the first reply, not for a price first reply", /firstReply && !priceFirst\) \{\s+r = withoutNameAsks\(r\);\s+r = ensureHelpQuestion\(/.test(route2));
+check("the checker flags a name ask in reply 1 (R1)", checkConversation([{ role: "assistant", content: "Hi!" }, { role: "user", content: "hello" }, { role: "assistant", content: "Welcome. Could you share your name first?" }]).some((v) => v.rule === "R1"));
+
+console.log("fix 3: generic words are no service");
+const R25CFG = parsePhotoRequests({ rows: [{ service: "Dental: teeth, implants", ask: "photos of your teeth, or a recent dental X-ray if you have one" }, { service: "Bariatric: weight", ask: "a photo of yourself, and your height and weight if you are comfortable sharing them" }], default_ask: "a photo of the area you are asking about" })!;
+const r25 = (reply: string, visitor: string) => checkConversation([{ role: "assistant", content: "Hi!" }, { role: "user", content: visitor }, { role: "assistant", content: reply }], { tenant: { clinic: true, photos: true, photoRequests: R25CFG } }).some((v) => v.rule === "R25");
+check("'comfortable' under the dental row is no violation", !r25("If you're comfortable, could you share a photo of the areas where the teeth are missing?", "I need implants"));
+check("'height' under the dental row is still one", r25("Could you share a photo and your height?", "I need implants"));
 
 console.log("wiring and neutral wording");
 const route = read("app/api/chat/route.ts");

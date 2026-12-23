@@ -434,7 +434,7 @@ export function nextLeadStep(input: {
   if (input.hesitating && input.hesitationRepeated) return null;
 
   const replies = history.filter((t) => t.role === "assistant");
-  const askedCount = (item: LeadItem) => replies.filter((r) => ASKS[item].test(r.content)).length;
+  const askedCount = (item: LeadItem) => replies.filter((r) => asksItem(item, r.content)).length;
   const lastReply = replies[replies.length - 1]?.content ?? "";
   // Only a first ask earns the pause after it: a photo mentioned again in
   // reply after reply ("no need to send a photo…") paused every turn
@@ -444,7 +444,7 @@ export function nextLeadStep(input: {
   const earlier = (item: LeadItem) =>
     item === "understand" ? repliesAfterNeed(history).slice(0, -1) : replies.slice(0, -1).map((r) => r.content);
   const askedLast = LEAD_ITEM_ORDER.filter(
-    (item) => ASKS[item].test(lastReply) && !earlier(item).some((r) => ASKS[item].test(r))
+    (item) => asksItem(item, lastReply) && !earlier(item).some((r) => asksItem(item, r))
   );
   // A short reply to a reply that asked for a lead item is an answer
   // ("David", "March"), not drifting off.
@@ -456,7 +456,7 @@ export function nextLeadStep(input: {
   const answersTo = (item: LeadItem): string[] => {
     const out: string[] = [];
     for (let i = 0; i < history.length; i++) {
-      if (history[i].role !== "assistant" || !ASKS[item].test(history[i].content)) continue;
+      if (history[i].role !== "assistant" || !asksItem(item, history[i].content)) continue;
       const next = history.slice(i + 1).find((t) => t.role === "user");
       if (next) out.push(next.content);
     }
@@ -896,6 +896,38 @@ export function withoutContactAsks(reply: string): string {
   return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : "";
 }
 
+/**
+ * The reply without a sentence that asks for the visitor's name. Empty if
+ * nothing is left. The first reply asks nothing personal (R1; persona suite
+ * 2026-12-23: "Could you share your name first?" after a photo offer).
+ */
+export function withoutNameAsks(reply: string): string {
+  const kept = (reply.match(SENTENCE_PIECES) ?? []).filter((x) => !ASKS.name.test(x)).join("");
+  return hasWords(kept) ? kept.replace(/\n{3,}/g, "\n\n").trim() : "";
+}
+
+/** A light question that is not personal, for a first reply that lost its own. */
+export const HELP_QUESTIONS: Record<FallbackLanguage, string> = {
+  en: "What would you like help with?",
+  ar: "ما الذي تود أن نساعدك فيه؟",
+  ru: "С чем вам хотелось бы помощи?",
+  tr: "Size hangi konuda yardımcı olabiliriz?",
+  es: "¿En qué te gustaría que te ayudemos?",
+  zh: "您想让我们帮您解决什么问题？",
+  ja: "どのようなことでお手伝いできますか？",
+};
+
+/** The reply, ending on the light help question if it has no question left. */
+export function ensureHelpQuestion(
+  reply: string,
+  context: { visitorMessages: string[]; chatLanguage?: string | null }
+): { reply: string; appended: boolean } {
+  if (QUESTION.test(reply)) return { reply, appended: false };
+  const language = languageFor(reply || context.visitorMessages.join(" "), context.visitorMessages, context.chatLanguage);
+  if (!language) return { reply, appended: false };
+  return { reply: `${reply.trimEnd()}\n\n${HELP_QUESTIONS[language]}`.trim(), appended: true };
+}
+
 /** The number given once to a visitor who would not give theirs. */
 export const REACH_US_SENTENCES: Record<FallbackLanguage, string> = {
   en: "If you'd like to reach us any time, our WhatsApp number is {number}.",
@@ -1014,7 +1046,7 @@ export function photoDeferred(history: Turn[]): boolean {
   const replies = history.slice(0, latestAt).filter((t) => t.role === "assistant").map((t) => withoutOwnLines(t.content));
   const lastReply = replies[replies.length - 1] ?? "";
   // The first ask only: a photo mentioned again later is not a new request.
-  const askedBefore = replies.slice(0, -1).some((r) => QUESTION.test(r) && ASKS.photo.test(r));
+  const askedBefore = replies.slice(0, -1).some((r) => photoAskedIn(r));
   // The photo is the reply's last question: the visitor's answer to it is
   // what defers it. A photo named in a caveat ("we'd need to see your
   // X-ray") with the timing asked after it is not an ask they put off: the
@@ -1139,12 +1171,23 @@ export function languageFor(reply: string, visitorMessages: string[], chatLangua
   );
 }
 
+/**
+ * Whether the text asks for the lead item. The photo is an ask only when a
+ * reply really asks for one (photoAskedIn); a caveat that merely names it
+ * ("we'd need to see your photos before we can say") is not, and counted
+ * as asked it closed the conversation without ever asking (hair persona,
+ * 2026-12-23).
+ */
+export function asksItem(item: LeadItem, text: string): boolean {
+  return item === "photo" ? photoAskedIn(text) : ASKS[item].test(text);
+}
+
 /** Does this reply ask for the item (the contact with its international form)? */
 export function replyAsksFor(reply: string, item: LeadStepItem): boolean {
   if (item === "next") return statesNextStep(reply);
   if (item === "contact_check") return NUMBER_CHECK.test(reply);
   if (item === "wind_down") return !NEXT_STATED.test(reply) && !QUESTION.test(reply);
-  if (!ASKS[item].test(reply)) return false;
+  if (!asksItem(item, reply)) return false;
   return item !== "contact" || INTERNATIONAL.test(reply);
 }
 
