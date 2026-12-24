@@ -85,6 +85,44 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.7 New-lead email and WhatsApp button (2026-12-24, branch `claude/new-lead-email`, NOT merged)
+
+No model call: adds $0 to the per-conversation cost.
+
+- **What it does.** One email to the business owner the first time a lead's
+  contact number is captured (`lib/new-lead-email.ts`, called at the end of
+  `extractAndSaveLead`, which already runs after the reply through
+  `keepAlive`: the chat is never slower and a mail failure is caught and
+  logged, never thrown). The lead card has a green "WhatsApp" button next to
+  the number (`whatsappLink` in `lib/phone-number.ts`: only a number with a
+  country code that libphonenumber accepts; none otherwise).
+- **Once per lead.** `lead_profile.owner_notified_at` is claimed with
+  `update ... where owner_notified_at is null` *before* the send, so racing
+  turns and a later number correction never send twice. A failed send gives
+  the claim back, so the next turn retries.
+- **Never for automated runs.** Every script's chat client (`scripts/_chat-client.ts`,
+  `check-chat-live.ts`) sends `automated: true`; the route believes it only on a
+  test tenant (`isAutomatedRun`), so a visitor of a real tenant cannot switch
+  the owner's email off. Manual chats on test tenants do send.
+- **Settings.** Profile page, "Notifications" card: switch (default on) and
+  address (empty = the owner's account email, read when sending), stored in
+  `tenants.settings.notifications` (no migration).
+- **Config (Vercel, Production and Preview).** `RESEND_API_KEY` and
+  `EMAIL_FROM` (the sender comes only from `EMAIL_FROM`). Optional `APP_URL`
+  for the "Open lead" link (default: Vercel's production URL). If either
+  required variable is missing nothing is sent and nothing is recorded, so
+  the feature switches itself on once they exist.
+- **SQL to run once in Supabase** (also `supabase/migrations/20261224000000_lead_owner_notified.sql`):
+  `alter table public.lead_profile add column if not exists owner_notified_at timestamptz;`
+  Without the column the claim fails and no email is sent (the chat is unaffected).
+- **Launch list:** verify `getnaroxe.com` in Resend and set
+  `EMAIL_FROM=Naroxe <leads@getnaroxe.com>`; until then
+  `Naroxe <onboarding@resend.dev>` delivers only to the Resend account's own email.
+- **Tests:** `scripts/test-new-lead-email.ts` (53 checks: one email per lead, none
+  for automated runs, switch off sends nothing, content, Resend call, card button).
+
+---
+
 ## 0.6 Open list (batch fixes, not blocking)
 
 Small conversation faults go on this list and are fixed in batches, not one

@@ -146,3 +146,16 @@ export function numberLooksInvalid(contactInfo: string | null | undefined): bool
   const international = phoneCandidates(contactInfo).filter((c) => c.startsWith("+"));
   return international.length > 0 && !international.some((c) => isValidPhoneNumber(c));
 }
+
+/**
+ * A wa.me link for the visitor's number, or null when there is no number
+ * that looks valid: an international number (with its country code) that
+ * libphonenumber accepts. A number without a country code, or one that
+ * looks invalid, gets no button: wa.me needs the full international form
+ * and a wrong number opens a chat with a stranger.
+ */
+export function whatsappLink(contactInfo: string | null | undefined): string | null {
+  if (!contactInfo) return null;
+  const valid = phoneCandidates(contactInfo).find((c) => c.startsWith("+") && isValidPhoneNumber(c));
+  return valid ? `https://wa.me/${valid.replace(/\D/g, "")}` : null;
+}

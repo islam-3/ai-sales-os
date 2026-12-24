@@ -881,6 +881,13 @@ today and is not survivable the day a clinic is paying for uptime.
   route dead-ends every new customer on their first interaction. These
   two belong together — a real signup is the first paying customer's
   first minute.
+- **Verify `getnaroxe.com` in Resend, then set `EMAIL_FROM` to
+  `Naroxe <leads@getnaroxe.com>`** (Vercel, Production and Preview; no
+  code change). Until then the sender is Resend's test sender
+  `Naroxe <onboarding@resend.dev>`, which delivers only to the Resend
+  account's own email: fine while every tenant is ours, wrong the day a
+  real owner expects a new-lead email. See "New-lead email" in
+  docs/HANDOFF.md section 0.7.
 - **Native review of the price next-step sentences.** `PRICE_STEP_SENTENCES`
   in lib/price-next-step.ts is appended to a reply to a price question
   when the model leaves the step out. That never happened in the

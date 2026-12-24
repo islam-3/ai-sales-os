@@ -1,0 +1,177 @@
+// The new-lead email to the owner (lib/new-lead-email.ts). Free, offline: the
+// database claim and the mail API are replaced by fakes.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildLeadEmail, decideNotify, notifyNewLead, resendSender, type LeadForEmail, type NotifyDeps } from "../lib/new-lead-email";
+import { isAutomatedRun } from "../lib/test-tenant";
+import { newLeadEmailOn, parseNotificationSettings } from "../lib/notification-settings";
+import { whatsappLink } from "../lib/phone-number";
+import { parseTenantSettings } from "../lib/tenant-settings";
+
+let failed = 0;
+const check = (name: string, pass: boolean, detail?: string) => {
+  console.log(`${pass ? "  ok " : "FAIL "} ${name}${!pass && detail ? `\n       ${detail}` : ""}`);
+  if (!pass) failed++;
+};
+const read = (f: string) => readFileSync(join(__dirname, "..", f), "utf8").replace(/\r\n/g, "\n");
+
+const ENV = { RESEND_API_KEY: "re_test", EMAIL_FROM: "Naroxe <onboarding@resend.dev>" };
+const LEAD: LeadForEmail = {
+  id: "l1", session_id: "s1", name: "Sara", contact_info: "+44 7911 123456", qualification_score: 72,
+  qualification_data: { visitor_goal: "a brighter smile before my wedding", timeline: "in June", attachments: ["p1.jpg"] },
+};
+
+// A fake database + mail API: one lead row whose owner_notified_at is claimed once.
+function world() {
+  const sent: { to: string; from: string; subject: string }[] = [];
+  let notified = false;
+  let failSend = false;
+  const deps: NotifyDeps = {
+    claim: async () => (notified ? false : ((notified = true), true)),
+    release: async () => { notified = false; },
+    send: async (m) => { if (failSend) throw new Error("boom"); sent.push({ to: m.to, from: m.from, subject: m.subject }); },
+  };
+  return { sent, deps, isNotified: () => notified, failNext: () => { failSend = true; } };
+}
+const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notifyNewLead>[0]> = {}) =>
+  notifyNewLead({ automated: false, settings: {}, lead: LEAD, ownerEmail: "owner@example.com", businessName: "Acme", env: ENV, ...over }, w.deps);
+
+(async () => {
+  console.log("one email per lead");
+  {
+    const w = world();
+    const first = await run(w);
+    const second = await run(w);
+    const third = await run(w, { lead: { ...LEAD, contact_info: "+44 7911 999999" } }); // a later correction
+    check("first capture sends", first.outcome === "sent" && w.sent.length === 1);
+    check("second turn sends nothing", second.outcome === "skipped" && second.reason === "already notified");
+    check("a corrected number does not resend", third.outcome === "skipped" && w.sent.length === 1);
+    check("goes to the owner's account email by default", w.sent[0]?.to === "owner@example.com");
+    check("sender is EMAIL_FROM exactly", w.sent[0]?.from === ENV.EMAIL_FROM);
+    check("subject is New lead: <name>", w.sent[0]?.subject === "New lead: Sara");
+  }
+  {
+    const w = world();
+    const racing = await Promise.all([run(w), run(w), run(w)]);
+    check("three turns racing send exactly one", w.sent.length === 1 && racing.filter((r) => r.outcome === "sent").length === 1);
+  }
+  {
+    const w = world();
+    const none = await run(w, { lead: { ...LEAD, contact_info: null } });
+    check("no contact yet: nothing sent, nothing claimed", none.outcome === "skipped" && w.sent.length === 0 && !w.isNotified());
+  }
+  {
+    const w = world();
+    w.failNext();
+    const failed1 = await run(w);
+    check("a mail failure never throws and is reported", failed1.outcome === "failed" && w.sent.length === 0);
+    check("a failed send gives the claim back, so the next turn can retry", !w.isNotified());
+  }
+  {
+    const w = world();
+    const throwing = await notifyNewLead(
+      { automated: false, settings: {}, lead: LEAD, ownerEmail: "o@x.com", env: ENV },
+      { ...w.deps, claim: async () => { throw new Error("db down"); } }
+    );
+    check("a database failure never throws", throwing.outcome === "failed");
+  }
+
+  console.log("no email for automated runs");
+  {
+    const w = world();
+    const r = await run(w, { automated: true });
+    check("automated: nothing sent, nothing claimed", r.outcome === "skipped" && r.reason === "automated run" && w.sent.length === 0 && !w.isNotified());
+    check("a script on a test tenant is believed", isAutomatedRun(true, { is_test: true }) === true);
+    check("a visitor of a real tenant cannot switch the owner's email off", isAutomatedRun(true, {}) === false && isAutomatedRun(true, null) === false);
+    check("only a strict true counts", isAutomatedRun("true", { is_test: true }) === false && isAutomatedRun(1, { is_test: true }) === false);
+    check("a manual chat on a test tenant sends", (await run(world(), { settings: { is_test: true } as never, automated: isAutomatedRun(undefined, { is_test: true }) })).outcome === "sent");
+  }
+  {
+    const client = read("scripts/_chat-client.ts");
+    check("the shared chat client marks every script conversation automated", /automated: true/.test(client));
+    check("the live chat check marks itself automated", /automated: true/.test(read("scripts/check-chat-live.ts")));
+    const route = read("app/api/chat/route.ts");
+    check("the route believes the flag only through isAutomatedRun", /automated: isAutomatedRun\(automated, tenant\.settings\)/.test(route));
+    check("the route sends nothing when automated, before any read", /if \(notify\.automated\) return;/.test(route));
+  }
+
+  console.log("switch off sends nothing");
+  {
+    const w = world();
+    const off = await run(w, { settings: { notifications: { new_lead_email: false } } });
+    check("switch off: nothing sent, nothing claimed", off.outcome === "skipped" && off.reason === "switch off" && w.sent.length === 0 && !w.isNotified());
+    check("switch off then on later still sends the first time", (await run(w)).outcome === "sent");
+    check("default is on", newLeadEmailOn({}) === true && newLeadEmailOn(undefined) === true && newLeadEmailOn({ notifications: {} }) === true);
+    check("only an explicit false turns it off", newLeadEmailOn({ notifications: { new_lead_email: false } }) === false);
+  }
+
+  console.log("address, configuration");
+  {
+    const w = world();
+    await run(w, { settings: { notifications: { new_lead_email: true, email_to: "sales@example.com" } } });
+    check("the owner's own address wins over the account email", w.sent[0]?.to === "sales@example.com");
+    check("an invalid stored address is ignored", parseNotificationSettings({ email_to: "not an email" }) === undefined);
+    check("settings survive a parse round trip", parseTenantSettings({ notifications: { new_lead_email: false, email_to: "a@b.co" } }).notifications?.email_to === "a@b.co");
+    check("unrelated settings are kept next to them", parseTenantSettings({ ask_for_photo: true, notifications: { new_lead_email: false } }).ask_for_photo === true);
+    for (const env of [{}, { RESEND_API_KEY: "k" }, { EMAIL_FROM: "x <a@b.co>" }]) {
+      const ww = world();
+      const r = await run(ww, { env });
+      check(`missing key or sender (${Object.keys(env).join("+") || "neither"}): nothing sent or claimed`, r.outcome === "skipped" && ww.sent.length === 0 && !ww.isNotified());
+    }
+    const noAddr = world();
+    check("no address anywhere: nothing sent", (await run(noAddr, { ownerEmail: null })).outcome === "skipped");
+    check("the sender is read from EMAIL_FROM only", !/@resend\.dev|getnaroxe/.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")) && /EMAIL_FROM/.test(read("lib/new-lead-email.ts")));
+  }
+
+  console.log("content");
+  {
+    const mail = buildLeadEmail(LEAD, { baseUrl: "https://app.example.com/", businessName: "Acme" });
+    const all = mail.html + mail.text;
+    check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent<\/td><td[^>]*>yes/.test(mail.html));
+    check("WhatsApp button points at wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && />WhatsApp</.test(mail.html));
+    check("Open lead button points at the lead page", mail.html.includes('href="https://app.example.com/dashboard/conversations/s1?from=leads"') && />Open lead</.test(mail.html));
+    check("photo no when nothing was sent", /Photo sent<\/td><td[^>]*>no/.test(buildLeadEmail({ ...LEAD, qualification_data: {} }, { baseUrl: "https://x.co" }).html));
+    const bad = buildLeadEmail({ ...LEAD, contact_info: "+1222222222222222222", qualification_score: 80 }, { baseUrl: "https://x.co" });
+    check("an invalid number is flagged, has no WhatsApp button, and the score is capped", /looks invalid/.test(bad.html) && !/wa\.me/.test(bad.html) && />40</.test(bad.html));
+    const evil = buildLeadEmail({ ...LEAD, name: "<script>alert(1)</script>" }, { baseUrl: "https://x.co" });
+    check("visitor text is escaped", !evil.html.includes("<script>") && evil.html.includes("&lt;script&gt;"));
+    check("no industry words in the template", !/dental|dentist|clinic|patient|implant|medical|treatment|smile|realty|property/i.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")));
+    check("a lead without a conversation has no Open lead button", !/Open lead/.test(buildLeadEmail({ ...LEAD, session_id: null }, { baseUrl: "https://x.co" }).html));
+  }
+
+  console.log("Resend call");
+  {
+    let seen: { url: string; init: RequestInit } | null = null;
+    const ok = resendSender("re_secret", (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response("{}", { status: 200 }); }) as never);
+    await ok({ to: "o@x.com", from: "Naroxe <a@b.co>", subject: "s", html: "<p>h</p>", text: "t" });
+    check("posts to the Resend API with a bearer key", seen !== null && (seen as { url: string }).url === "https://api.resend.com/emails" && /Bearer re_secret/.test(JSON.stringify((seen as { init: RequestInit }).init.headers)));
+    const bad = resendSender("k", (async () => new Response("denied", { status: 403 })) as never);
+    let threw = false;
+    try { await bad({ to: "o@x.com", from: "f", subject: "s", html: "h", text: "t" }); } catch (e) { threw = /403/.test(String(e)) && !/\bk\b.*denied.*k/.test(String(e)); }
+    check("a refusal throws (so the claim is released)", threw);
+  }
+
+  console.log("lead card WhatsApp");
+  {
+    check("valid international number: wa.me link", whatsappLink("+90 542 150 2222") === "https://wa.me/905421502222");
+    check("00 prefix is read as +", whatsappLink("0044 7911 123456") === "https://wa.me/447911123456");
+    check("no number: no button", whatsappLink(null) === null && whatsappLink("") === null && whatsappLink("name@example.com") === null);
+    check("no country code: no button", whatsappLink("0532 123 4567") === null);
+    check("invalid-looking number: no button", whatsappLink("+1222222222222222222") === null);
+    const card = read("components/dashboard/LeadCard.tsx");
+    check("the card shows a green WhatsApp button only through whatsappLink", /whatsappLink\(lead\.contact_info\) &&/.test(card) && /bg-green-600/.test(card));
+  }
+
+  console.log("wiring");
+  {
+    const route = read("app/api/chat/route.ts");
+    check("sent from the extraction that already runs after the reply, inside its try/catch", /await notifyOwnerOfNewLead\(sessionId, tenantId, notify\);\s*\} catch/.test(route));
+    check("the claim is an update where owner_notified_at is null", /\.update\(\{ owner_notified_at: new Date\(\)\.toISOString\(\) \}\)[\s\S]{0,80}\.is\("owner_notified_at", null\)/.test(route));
+    check("the migration adds the column", /add column if not exists owner_notified_at timestamptz/.test(read("supabase/migrations/20261224000000_lead_owner_notified.sql")));
+    const profile = read("app/dashboard/profile/page.tsx");
+    check("the Profile page shows the Notifications card", /<NotificationsForm/.test(profile));
+  }
+
+  console.log(failed === 0 ? "\nall ok" : `\n${failed} FAILED`);
+  process.exit(failed === 0 ? 0 : 1);
+})();

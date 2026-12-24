@@ -1,0 +1,176 @@
+// The email to the business owner when a new lead leaves a contact number.
+//
+//   - one email per lead: the first time a contact is captured, recorded in
+//     lead_profile.owner_notified_at, claimed atomically before sending, so
+//     a later correction or a second turn never sends again;
+//   - after the reply, fire-and-forget: it runs inside the lead extraction
+//     that already runs after the response, and every failure is caught;
+//   - never for an automated run (the smoke test, the persona suite, the
+//     measure scripts, the health check): see isAutomatedRun;
+//   - the owner's switch (default on) and address (default: the account
+//     email) are in tenants.settings.notifications;
+//   - the sender comes only from EMAIL_FROM, the key from RESEND_API_KEY:
+//     if either is missing, nothing is sent and nothing is recorded.
+//
+// No model call. The template names no industry. The effects (database,
+// mail API) are passed in, so the rules are tested without either.
+
+import { numberLooksInvalid, whatsappLink } from "./phone-number";
+import { newLeadEmailOn, type NotificationSettings } from "./notification-settings";
+
+export type LeadForEmail = {
+  id: string;
+  session_id: string | null;
+  name: string | null;
+  contact_info: string | null;
+  qualification_score: number | null;
+  qualification_data: Record<string, unknown> | null;
+};
+
+/** The score as the lead card shows it: capped while the number looks invalid. */
+const UNREACHABLE_SCORE_CAP = 40;
+
+const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+export const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+export type LeadEmail = { subject: string; html: string; text: string };
+
+/** The email for one lead. Plain, short, English. */
+export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; businessName?: string | null }): LeadEmail {
+  const data = lead.qualification_data ?? {};
+  const name = lead.name?.trim() || "Unknown";
+  const number = lead.contact_info?.trim() || "";
+  const invalid = numberLooksInvalid(number);
+  const goal = text(data.visitor_goal) || text(data.main_concern);
+  const timing = text(data.timeline);
+  const attachments = data.attachments;
+  const photo = Array.isArray(attachments) && attachments.length > 0;
+  const modelScore = lead.qualification_score;
+  const score = modelScore !== null && modelScore > UNREACHABLE_SCORE_CAP && invalid ? UNREACHABLE_SCORE_CAP : modelScore;
+  const whatsapp = whatsappLink(number);
+  const open = lead.session_id ? `${ctx.baseUrl.replace(/\/+$/, "")}/dashboard/conversations/${encodeURIComponent(lead.session_id)}?from=leads` : null;
+
+  const rows: [string, string][] = [
+    ["Name", name],
+    ["Number", number ? `${number}${invalid ? " (looks invalid, check it with the visitor)" : ""}` : "none"],
+    ["Goal", goal || "not stated"],
+    ["Timing", timing || "not stated"],
+    ["Photo sent", photo ? "yes" : "no"],
+    ["Score", score === null ? "none" : String(score)],
+  ];
+
+  const button = (href: string, label: string, color: string) =>
+    `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:8px;background:${color};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px">${escapeHtml(label)}</a>`;
+  const html = [
+    `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#111827">`,
+    `<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280">New lead${ctx.businessName ? ` · ${escapeHtml(ctx.businessName)}` : ""}</p>`,
+    `<h1 style="margin:0 0 16px;font-size:22px">${escapeHtml(name)}</h1>`,
+    `<table style="border-collapse:collapse;width:100%;font-size:14px">`,
+    ...rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:6px 0">${escapeHtml(v)}</td></tr>`),
+    `</table>`,
+    `<p style="margin:20px 0 0">`,
+    whatsapp ? button(whatsapp, "WhatsApp", "#16a34a") : "",
+    open ? button(open, "Open lead", "#111827") : "",
+    `</p>`,
+    `<p style="margin:24px 0 0;font-size:12px;color:#9ca3af">Naroxe. You can turn these emails off under Profile → Notifications.</p>`,
+    `</div>`,
+  ].join("");
+  const plain = [
+    `New lead: ${name}`,
+    "",
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    "",
+    whatsapp ? `WhatsApp: ${whatsapp}` : "",
+    open ? `Open lead: ${open}` : "",
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  return { subject: `New lead: ${name}`, html, text: plain };
+}
+
+export type NotifyDecision = { send: true; to: string } | { send: false; reason: string };
+
+/** Whether to email, and to whom. Pure; the owner's account email is passed in. */
+export function decideNotify(input: {
+  automated: boolean;
+  settings: { notifications?: NotificationSettings } | null | undefined;
+  contact: string | null | undefined;
+  ownerEmail: string | null | undefined;
+  env: { RESEND_API_KEY?: string; EMAIL_FROM?: string };
+}): NotifyDecision {
+  if (input.automated) return { send: false, reason: "automated run" };
+  if (!newLeadEmailOn(input.settings)) return { send: false, reason: "switch off" };
+  if (!input.contact?.trim()) return { send: false, reason: "no contact yet" };
+  if (!input.env.RESEND_API_KEY || !input.env.EMAIL_FROM) return { send: false, reason: "email not configured" };
+  const to = input.settings?.notifications?.email_to || input.ownerEmail || "";
+  if (!to) return { send: false, reason: "no address" };
+  return { send: true, to };
+}
+
+/** Where the "Open lead" link points: APP_URL, else the production alias Vercel provides, else the known one. */
+export function appBaseUrl(env: { APP_URL?: string; VERCEL_PROJECT_PRODUCTION_URL?: string }): string {
+  if (env.APP_URL) return env.APP_URL;
+  if (env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  return "https://ai-sales-os-drab.vercel.app";
+}
+
+export type NotifyDeps = {
+  /** Claims the lead for notification: true only for the first caller (an atomic update where owner_notified_at is null). */
+  claim: () => Promise<boolean>;
+  /** Gives the claim back after a failed send, so a later turn can try again. */
+  release: () => Promise<void>;
+  /** Sends one email; resolves when the provider accepted it, rejects otherwise. */
+  send: (mail: LeadEmail & { to: string; from: string }) => Promise<void>;
+  log?: (message: string, detail?: unknown) => void;
+};
+
+export type NotifyOutcome = "sent" | "skipped" | "failed";
+
+/**
+ * The whole decision and the send, for one lead after a turn. Never throws:
+ * a mail failure must never break the chat.
+ */
+export async function notifyNewLead(
+  input: {
+    automated: boolean;
+    settings: { notifications?: NotificationSettings } | null | undefined;
+    lead: LeadForEmail;
+    ownerEmail: string | null | undefined;
+    businessName?: string | null;
+    env: { RESEND_API_KEY?: string; EMAIL_FROM?: string; APP_URL?: string; VERCEL_PROJECT_PRODUCTION_URL?: string };
+  },
+  deps: NotifyDeps
+): Promise<{ outcome: NotifyOutcome; reason?: string }> {
+  const log = deps.log ?? (() => {});
+  try {
+    const decision = decideNotify({ automated: input.automated, settings: input.settings, contact: input.lead.contact_info, ownerEmail: input.ownerEmail, env: input.env });
+    if (!decision.send) return { outcome: "skipped", reason: decision.reason };
+    // One email per lead: the first caller to claim it sends; the column is
+    // set before the send, so a second turn running at the same time cannot.
+    if (!(await deps.claim())) return { outcome: "skipped", reason: "already notified" };
+    const mail = buildLeadEmail(input.lead, { baseUrl: appBaseUrl(input.env), businessName: input.businessName });
+    try {
+      await deps.send({ ...mail, to: decision.to, from: input.env.EMAIL_FROM as string });
+      return { outcome: "sent" };
+    } catch (error) {
+      log("[lead-email] send failed", error);
+      await deps.release().catch(() => {});
+      return { outcome: "failed", reason: String((error as Error)?.message ?? error).slice(0, 200) };
+    }
+  } catch (error) {
+    log("[lead-email] failed", error);
+    return { outcome: "failed", reason: String((error as Error)?.message ?? error).slice(0, 200) };
+  }
+}
+
+/** Resend's send API as a NotifyDeps.send. The key is the caller's; nothing is logged but the status. */
+export function resendSender(apiKey: string, fetchImpl: typeof fetch = fetch): NotifyDeps["send"] {
+  return async (mail) => {
+    const res = await fetchImpl("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: mail.from, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
+    });
+    if (!res.ok) throw new Error(`Resend answered ${res.status}: ${(await res.text()).slice(0, 160)}`);
+  };
+}

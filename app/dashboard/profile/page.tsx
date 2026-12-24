@@ -1,7 +1,10 @@
 import { getCurrentTenant } from "@/lib/dashboard-tenant";
+import { parseTenantSettings } from "@/lib/tenant-settings";
+import { newLeadEmailOn } from "@/lib/notification-settings";
 import { DashboardShell, DashboardMessage } from "@/components/dashboard/DashboardShell";
 import { PersonalDetailsForm } from "@/components/dashboard/profile/PersonalDetailsForm";
 import { EmailForm } from "@/components/dashboard/profile/EmailForm";
+import { NotificationsForm } from "@/components/dashboard/profile/NotificationsForm";
 import { PasswordForm } from "@/components/dashboard/profile/PasswordForm";
 
 // Always fetch fresh so a saved name/phone (or a confirmed email change)
@@ -21,7 +24,10 @@ export default async function ProfilePage() {
     );
   }
 
-  const { businessName, user } = context;
+  const { businessName, user, supabase, tenantId } = context;
+  // Read through the owner's own client: RLS keeps it to their tenant.
+  const { data: tenantRow } = await supabase.from("tenants").select("settings").eq("id", tenantId).maybeSingle();
+  const settings = parseTenantSettings(tenantRow?.settings);
 
   // Everything here comes from the Auth user, which getCurrentTenant()
   // resolved from the session cookie — so a signed-in owner can only ever
@@ -45,6 +51,11 @@ export default async function ProfilePage() {
           initialPhone={metadata.phone ?? ""}
         />
         <EmailForm currentEmail={user.email ?? ""} />
+        <NotificationsForm
+          initialEnabled={newLeadEmailOn(settings)}
+          initialEmailTo={settings.notifications?.email_to ?? ""}
+          accountEmail={user.email ?? ""}
+        />
         <PasswordForm currentEmail={user.email ?? ""} />
       </div>
     </DashboardShell>

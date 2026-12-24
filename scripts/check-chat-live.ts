@@ -29,7 +29,7 @@ async function main() {
     const res = await fetch(`${BASE}/api/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message: "hi, I'm looking into full dental implants", sessionId, slug: SLUG, skipCapture: true }),
+      body: JSON.stringify({ message: "hi, I'm looking into full dental implants", sessionId, slug: SLUG, skipCapture: true, automated: true }),
       signal: AbortSignal.timeout(60_000),
     });
     status = res.status;

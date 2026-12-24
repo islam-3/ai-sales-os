@@ -16,6 +16,7 @@ import { normaliseDigits } from "./phone-number";
 // and take the conversation down with it.
 
 import { parsePhotoRequests, type PhotoRequests } from "./photo-request";
+import { parseNotificationSettings, type NotificationSettings } from "./notification-settings";
 
 export type TenantSettings = {
   location?: {
@@ -94,6 +95,13 @@ export type TenantSettings = {
    * wording in code).
    */
   photo_requests?: PhotoRequests;
+  /**
+   * What the owner is told about. `new_lead_email`: one email when a lead
+   * first leaves a contact number; on unless the owner turned it off.
+   * `email_to`: where it goes; absent means the owner's account email.
+   * Per tenant, no migration (2026-12-24).
+   */
+  notifications?: NotificationSettings;
   /**
    * Marks a tenant as existing only for automated runs. Set by
    * scripts/create-test-tenant.ts and by nothing else — a real business
@@ -361,6 +369,9 @@ export function parseTenantSettings(raw: unknown): TenantSettings {
   if (root.ask_for_photo === true || root.ask_for_photo === false) {
     parsed.ask_for_photo = root.ask_for_photo;
   }
+
+  const notifications = parseNotificationSettings(root.notifications);
+  if (notifications) parsed.notifications = notifications;
 
   const photoRequests = parsePhotoRequests(root.photo_requests);
   if (photoRequests) parsed.photo_requests = photoRequests;

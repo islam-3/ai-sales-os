@@ -113,6 +113,8 @@ export async function say(
           message,
           sessionId,
           slug,
+          // Every script's conversation: no new-lead email to the owner.
+          automated: true,
           ...(options.skipCapture === true && { skipCapture: true }),
           ...(options.includeSignals === true && { includeSignals: true }),
           ...(options.replyModel && { replyModel: options.replyModel }),

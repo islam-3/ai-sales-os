@@ -86,6 +86,20 @@ export function shouldSkipCapture(
 }
 
 /**
+ * Whether this request comes from an automated run (the smoke test, the
+ * persona suite, the measure scripts, the health check): they say so with
+ * `automated: true`, and are believed only on a test tenant, like
+ * shouldSkipCapture. An automated run sends no new-lead email. A visitor
+ * of a real tenant cannot switch the owner's email off by sending the flag.
+ */
+export function isAutomatedRun(
+  requested: unknown,
+  settings: { is_test?: boolean } | null | undefined
+): boolean {
+  return requested === true && isTestTenant(settings);
+}
+
+/**
  * What a test run gets back from /api/chat on top of the reply.
  *
  * The classifier's verdict for the turn, so the smoke test can assert

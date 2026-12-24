@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { StatusDropdown } from "./StatusDropdown";
 import { QualificationDetails } from "./QualificationDetails";
 import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES, shownScore, type ShownScore } from "@/lib/dashboard";
-import { needsCountryCode, numberLooksInvalid } from "@/lib/phone-number";
+import { needsCountryCode, numberLooksInvalid, whatsappLink } from "@/lib/phone-number";
 
 function ScoreBadge({ shown }: { shown: ShownScore }) {
   const { score, capped, modelScore } = shown;
@@ -48,6 +48,19 @@ export function LeadCard({ lead }: { lead: LeadProfile }) {
                   <span className="truncate text-sm text-muted-foreground">
                     {lead.contact_info}
                   </span>
+                  {/* Only for a number that looks valid: wa.me needs the
+                      full international form, and a wrong number opens a
+                      chat with a stranger. See whatsappLink. */}
+                  {whatsappLink(lead.contact_info) && (
+                    <a
+                      href={whatsappLink(lead.contact_info) as string}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-1 shrink-0 rounded-md bg-green-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-green-700"
+                    >
+                      WhatsApp
+                    </a>
+                  )}
                 </>
               ) : (
                 <span className="text-sm italic text-muted-foreground">No contact info yet</span>

@@ -68,7 +68,9 @@ import { withoutRepeatedStatements } from "@/lib/said-before";
 import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
 import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
-import { OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
+import { notifyNewLead, resendSender } from "@/lib/new-lead-email";
+import type { TenantSettings } from "@/lib/tenant-settings";
+import { isAutomatedRun, OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
 import { withOpenAIFallback } from "@/lib/openai-fallback";
 import {
@@ -371,6 +373,68 @@ async function upsertLeadProfile(
   if (error) console.error("Failed to update lead_profile:", error);
 }
 
+// The new-lead email: the effects (database claim, owner address, Resend)
+// around lib/new-lead-email.ts, which holds the rules. The claim is an
+// update of lead_profile.owner_notified_at where it is still null, so two
+// turns racing, or a later correction of the number, can never send twice.
+async function notifyOwnerOfNewLead(
+  sessionId: string,
+  tenantId: string,
+  notify: { automated: boolean; settings: TenantSettings; businessName: string }
+) {
+  if (notify.automated) return;
+  const { data: row, error } = await supabaseServer
+    .from("lead_profile")
+    .select("id, session_id, name, contact_info, qualification_score, qualification_data, owner_notified_at")
+    .eq("tenant_id", tenantId)
+    .eq("session_id", sessionId)
+    .maybeSingle();
+  if (error || !row || row.owner_notified_at || !row.contact_info) return;
+
+  const configured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  // The account email is read only when an email will actually go out.
+  let ownerEmail: string | null = null;
+  if (configured && !notify.settings.notifications?.email_to) {
+    const { data: tenantRow } = await supabaseServer.from("tenants").select("owner_user_id").eq("id", tenantId).maybeSingle();
+    if (tenantRow?.owner_user_id) {
+      const { data } = await supabaseServer.auth.admin.getUserById(tenantRow.owner_user_id);
+      ownerEmail = data?.user?.email ?? null;
+    }
+  }
+  const result = await notifyNewLead(
+    {
+      automated: notify.automated,
+      settings: notify.settings,
+      lead: row,
+      ownerEmail,
+      businessName: notify.businessName,
+      env: {
+        RESEND_API_KEY: process.env.RESEND_API_KEY,
+        EMAIL_FROM: process.env.EMAIL_FROM,
+        APP_URL: process.env.APP_URL,
+        VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      },
+    },
+    {
+      claim: async () => {
+        const { data } = await supabaseServer
+          .from("lead_profile")
+          .update({ owner_notified_at: new Date().toISOString() })
+          .eq("id", row.id)
+          .is("owner_notified_at", null)
+          .select("id");
+        return Array.isArray(data) && data.length === 1;
+      },
+      release: async () => {
+        await supabaseServer.from("lead_profile").update({ owner_notified_at: null }).eq("id", row.id);
+      },
+      send: resendSender(process.env.RESEND_API_KEY ?? ""),
+      log: (message, detail) => console.error(message, { sessionId, tenantId, detail: String((detail as Error)?.message ?? detail).slice(0, 200) }),
+    }
+  );
+  if (result.outcome === "failed") console.error("[lead-email] not sent", { sessionId, tenantId, reason: result.reason });
+}
+
 // Runs a lightweight extraction pass over the full conversation so far and
 // upserts whatever structured lead info it finds. Deliberately not awaited
 // by the caller — it must never delay the reply shown to the user. Every
@@ -386,7 +450,9 @@ async function extractAndSaveLead(
   /** The visitor's own messages, for deciding what language to route this lead in. */
   visitorMessages: string[],
   /** The OpenAI model to extract with: OPENAI_STACK.extraction, or a test tenant's experiment. */
-  model: string
+  model: string,
+  /** What the new-lead email needs (lib/new-lead-email.ts). */
+  notify: { automated: boolean; settings: TenantSettings; businessName: string }
 ) {
   try {
     // The transcript handed in here is the visitor's words as they typed
@@ -532,6 +598,10 @@ async function extractAndSaveLead(
       qualification_score: qualificationScore,
       qualification_data: qualificationUpdates,
     });
+
+    // One email to the owner, the first time a contact is captured. Never
+    // throws and never delays the chat: this already runs after the reply.
+    await notifyOwnerOfNewLead(sessionId, tenantId, notify);
   } catch (err) {
     console.error("Lead extraction failed:", err);
   }
@@ -620,7 +690,7 @@ async function degradedReply(body: Record<string, unknown>): Promise<string> {
 }
 
 async function handleChat(body: Record<string, unknown>) {
-  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill } =
+  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill, automated } =
     body as {
       message?: unknown;
       photoPath?: unknown;
@@ -637,6 +707,8 @@ async function handleChat(body: Record<string, unknown>) {
       extractionModel?: unknown;
       /** A live drill of the reply's fallback chain (testFallbackDrill). Test tenants only. */
       fallbackDrill?: unknown;
+      /** Set by every script's chat client. Believed only on a test tenant: no new-lead email. */
+      automated?: unknown;
     };
 
   if (typeof slug !== "string" || slug.trim().length === 0) {
@@ -1411,7 +1483,12 @@ async function handleChat(body: Record<string, unknown>) {
       leadLanguage(tenant.settings),
       visitorMessages,
       // null on every real tenant: see testExtractionModel.
-      testExtractionModel(extractionModel, tenant.settings) ?? OPENAI_STACK.extraction
+      testExtractionModel(extractionModel, tenant.settings) ?? OPENAI_STACK.extraction,
+      {
+        automated: isAutomatedRun(automated, tenant.settings),
+        settings: tenant.settings,
+        businessName: tenant.businessName,
+      }
     ),
     "extractAndSaveLead"
   );
