@@ -2,6 +2,7 @@
 // database claim and the mail API are replaced by fakes.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { degradedDatabaseTurn, degradedModelTurn } from "../lib/degraded-turn";
 import { buildLeadEmail, decideNotify, notifyNewLead, resendSender, type LeadForEmail, type NotifyDeps } from "../lib/new-lead-email";
 import { isAutomatedRun } from "../lib/test-tenant";
 import { newLeadEmailOn, parseNotificationSettings } from "../lib/notification-settings";
@@ -92,7 +93,8 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     check("the live chat check marks itself automated", /automated: true/.test(read("scripts/check-chat-live.ts")));
     const route = read("app/api/chat/route.ts");
     check("the route believes the flag only through isAutomatedRun", /automated: isAutomatedRun\(automated, tenant\.settings\)/.test(route));
-    check("the route sends nothing when automated, before any read", /if \(notify\.automated\) return;/.test(route));
+    check("an automated run never reads the owner's address and is claimed by nobody", /configured && !notify\.automated &&/.test(route));
+    check("a skipped send says why in the log", /\[lead-email\] skipped/.test(route) && /result\.reason !== "already notified"/.test(route));
   }
 
   console.log("switch off sends nothing");
@@ -121,6 +123,33 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     const noAddr = world();
     check("no address anywhere: nothing sent", (await run(noAddr, { ownerEmail: null })).outcome === "skipped");
     check("the sender is read from EMAIL_FROM only", !/@resend\.dev|getnaroxe/.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")) && /EMAIL_FROM/.test(read("lib/new-lead-email.ts")));
+  }
+
+  console.log("skip reasons");
+  {
+    const reasonOf = (over: Parameters<typeof decideNotify>[0]) => { const d = decideNotify(over); return d.send ? "send" : d.reason; };
+    const base = { automated: false, settings: {}, contact: "+1", ownerEmail: "o@x.com", env: ENV };
+    check("no key says so", reasonOf({ ...base, env: { EMAIL_FROM: ENV.EMAIL_FROM } }) === "no RESEND_API_KEY");
+    check("no sender says so", reasonOf({ ...base, env: { RESEND_API_KEY: "k" } }) === "no EMAIL_FROM sender");
+    check("switch off says so", reasonOf({ ...base, settings: { notifications: { new_lead_email: false } } }) === "switch off");
+    check("automated says so", reasonOf({ ...base, automated: true }) === "automated run");
+    check("no address says so", reasonOf({ ...base, ownerEmail: null }) === "no address");
+    check("nothing to skip: sends", reasonOf(base) === "send");
+  }
+
+  console.log("degraded turns");
+  {
+    const m = degradedModelTurn({ kind: "timeout", status: 504, retryable: true, detail: "x".repeat(500) }, { slug: "test-clinic", sessionId: "s1", message: "my secret words" });
+    check("a model failure keeps kind, status, tenant slug, session", m.source === "model" && m.kind === "timeout" && m.status === 504 && m.slug === "test-clinic" && m.session_id === "s1");
+    check("the detail is cut and the visitor's message is never stored", m.detail.length === 300 && !JSON.stringify(m).includes("secret"));
+    const d = degradedDatabaseTurn({ message: "fetch failed" }, { slug: "test-clinic" });
+    check("a database loss is recorded as such", d.source === "database" && d.kind === "database" && d.detail === "fetch failed" && d.session_id === null);
+    check("junk slug and session are dropped", degradedModelTurn({ kind: "unknown", status: undefined, retryable: false, detail: "" }, { slug: 5, sessionId: {} }).slug === null);
+    const route = read("app/api/chat/route.ts");
+    check("both fallback paths record the turn after the reply, never awaited", (route.match(/keepAlive\(recordDegradedTurn\(/g) ?? []).length === 2);
+    check("recording never throws", /async function recordDegradedTurn[\s\S]*?catch \(error\)/.test(route));
+    const sql = read("supabase/migrations/20261226000000_degraded_turns.sql");
+    check("the table is created, service-role only", /create table if not exists public\.degraded_turns/.test(sql) && /enable row level security/.test(sql) && !/create policy/.test(sql));
   }
 
   console.log("content");

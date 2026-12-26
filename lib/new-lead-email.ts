@@ -101,7 +101,8 @@ export function decideNotify(input: {
   if (input.automated) return { send: false, reason: "automated run" };
   if (!newLeadEmailOn(input.settings)) return { send: false, reason: "switch off" };
   if (!input.contact?.trim()) return { send: false, reason: "no contact yet" };
-  if (!input.env.RESEND_API_KEY || !input.env.EMAIL_FROM) return { send: false, reason: "email not configured" };
+  if (!input.env.RESEND_API_KEY) return { send: false, reason: "no RESEND_API_KEY" };
+  if (!input.env.EMAIL_FROM) return { send: false, reason: "no EMAIL_FROM sender" };
   const to = input.settings?.notifications?.email_to || input.ownerEmail || "";
   if (!to) return { send: false, reason: "no address" };
   return { send: true, to };

@@ -68,6 +68,7 @@ import { withoutRepeatedStatements } from "@/lib/said-before";
 import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
 import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
+import { degradedDatabaseTurn, degradedModelTurn, type DegradedTurnRow } from "@/lib/degraded-turn";
 import { notifyNewLead, resendSender } from "@/lib/new-lead-email";
 import type { TenantSettings } from "@/lib/tenant-settings";
 import { isAutomatedRun, OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
@@ -382,7 +383,6 @@ async function notifyOwnerOfNewLead(
   tenantId: string,
   notify: { automated: boolean; settings: TenantSettings; businessName: string }
 ) {
-  if (notify.automated) return;
   const { data: row, error } = await supabaseServer
     .from("lead_profile")
     .select("id, session_id, name, contact_info, qualification_score, qualification_data, owner_notified_at")
@@ -394,7 +394,7 @@ async function notifyOwnerOfNewLead(
   const configured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
   // The account email is read only when an email will actually go out.
   let ownerEmail: string | null = null;
-  if (configured && !notify.settings.notifications?.email_to) {
+  if (configured && !notify.automated && !notify.settings.notifications?.email_to) {
     const { data: tenantRow } = await supabaseServer.from("tenants").select("owner_user_id").eq("id", tenantId).maybeSingle();
     if (tenantRow?.owner_user_id) {
       const { data } = await supabaseServer.auth.admin.getUserById(tenantRow.owner_user_id);
@@ -432,7 +432,11 @@ async function notifyOwnerOfNewLead(
       log: (message, detail) => console.error(message, { sessionId, tenantId, detail: String((detail as Error)?.message ?? detail).slice(0, 200) }),
     }
   );
+  // Said once per lead turn, so a skipped send is explained in the logs:
+  // no key, no sender, switch off, automated run, no address.
   if (result.outcome === "failed") console.error("[lead-email] not sent", { sessionId, tenantId, reason: result.reason });
+  else if (result.outcome === "skipped" && result.reason !== "already notified") console.info("[lead-email] skipped", { sessionId, tenantId, reason: result.reason });
+  else if (result.outcome === "sent") console.info("[lead-email] sent", { sessionId, tenantId });
 }
 
 // Runs a lightweight extraction pass over the full conversation so far and
@@ -607,6 +611,24 @@ async function extractAndSaveLead(
   }
 }
 
+// Writes a degraded turn to degraded_turns, so a fallback can be diagnosed
+// without the Vercel logs. After the reply, through keepAlive, and it never
+// throws: if the table or the database is down, the log line above is all
+// that is left. The tenant is looked up by slug here, best effort.
+async function recordDegradedTurn(row: DegradedTurnRow) {
+  try {
+    let tenantId: string | null = null;
+    if (row.slug && row.source === "model") {
+      const { data } = await supabaseServer.from("tenants").select("id").eq("slug", row.slug).maybeSingle();
+      tenantId = data?.id ?? null;
+    }
+    const { error } = await supabaseServer.from("degraded_turns").insert({ ...row, tenant_id: tenantId });
+    if (error) console.error("[degraded] could not record the turn", error.message);
+  } catch (error) {
+    console.error("[degraded] could not record the turn", String((error as Error)?.message ?? error).slice(0, 200));
+  }
+}
+
 /**
  * Serves the reply, or degrades.
  *
@@ -646,6 +668,7 @@ export async function POST(req: NextRequest) {
         sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
         detail: String((error.detail as { message?: string })?.message ?? error.detail).slice(0, 200),
       });
+      keepAlive(recordDegradedTurn(degradedDatabaseTurn(error.detail, body)), "recordDegradedTurn");
       return NextResponse.json({ reply: await degradedReply(body), degraded: true });
     }
     const failure = classifyModelError(error);
@@ -661,6 +684,7 @@ export async function POST(req: NextRequest) {
       sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
       detail: failure.detail,
     });
+    keepAlive(recordDegradedTurn(degradedModelTurn(failure, body)), "recordDegradedTurn");
 
     return NextResponse.json({ reply: await degradedReply(body), degraded: true });
   }
