@@ -84,7 +84,14 @@ export async function generateViewport({ params }: { params: { slug: string } })
     width: "device-width",
     initialScale: 1,
     viewportFit: "cover",
-    themeColor: CHAT_SURFACE[theme],
+    // The same colour for a light and a dark phone: the chat is the
+    // tenant's theme, never the device's. A bare value is read by some
+    // Safari versions only when the phone is in light mode; naming both
+    // schemes leaves nothing to fall back to.
+    themeColor: [
+      { media: "(prefers-color-scheme: light)", color: CHAT_SURFACE[theme] },
+      { media: "(prefers-color-scheme: dark)", color: CHAT_SURFACE[theme] },
+    ],
     colorScheme: theme,
   };
 }
@@ -103,8 +110,26 @@ export async function generateViewport({ params }: { params: { slug: string } })
  * rather than the device.
  */
 function ChatPageBackground({ theme }: { theme: ChatTheme }) {
-  const css = `html,body{background-color:${CHAT_SURFACE[theme]}!important;color-scheme:${theme}!important}`;
-  return <style dangerouslySetInnerHTML={{ __html: css }} />;
+  const surface = CHAT_SURFACE[theme];
+  // Two opaque strips pinned to the top and bottom edges of the screen, in
+  // the chat's surface colour, under the (translucent, blurred) header and
+  // composer. Newer Safari tints the status bar and the toolbar from the
+  // fixed element at that edge and ignores theme-color; the header and
+  // composer are sticky and translucent, so on a phone in dark mode it had
+  // nothing opaque to read and used its dark default. The strips are the
+  // chat's own surface, so nothing looks different where the chat is.
+  const css =
+    `html,body{background-color:${surface}!important;color-scheme:${theme}!important}` +
+    `.nx-edge{position:fixed;left:0;right:0;z-index:10;pointer-events:none;background-color:${surface}}` +
+    `.nx-edge--top{top:0;height:max(env(safe-area-inset-top,0px),4px)}` +
+    `.nx-edge--bottom{bottom:0;height:max(env(safe-area-inset-bottom,0px),4px)}`;
+  return (
+    <>
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <div className="nx-edge nx-edge--top" aria-hidden="true" />
+      <div className="nx-edge nx-edge--bottom" aria-hidden="true" />
+    </>
+  );
 }
 
 // Distinct knowledge_base categories for this tenant, used to derive the

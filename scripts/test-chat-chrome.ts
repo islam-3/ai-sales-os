@@ -45,14 +45,17 @@ for (const theme of ["light", "dark"] as const) {
 // 2. The viewport: drawn under the safe areas, tinted by the tenant.
 check("the chat page exports generateViewport", /export async function generateViewport\(/.test(page));
 check('viewport-fit is "cover"', /viewportFit:\s*"cover"/.test(page));
-check("theme-color comes from CHAT_SURFACE", /themeColor:\s*CHAT_SURFACE\[theme\]/.test(page));
+check("theme-color comes from CHAT_SURFACE, for a light and for a dark phone", (page.match(/color:\s*CHAT_SURFACE\[theme\]/g) ?? []).length === 2 && /prefers-color-scheme: light/.test(page) && /prefers-color-scheme: dark/.test(page));
+check("the edge strips are fixed, opaque, in CHAT_SURFACE, and sit under the header", /\.nx-edge\{position:fixed;[^`]*background-color:\$\{surface\}/.test(page) && /const surface = CHAT_SURFACE\[theme\]/.test(page) && /z-index:10/.test(page) && /\.nx-header\s*\{[^}]*z-index:\s*20/.test(css));
+check("the strips follow the safe areas, never less than 4px", /nx-edge--top\{top:0;height:max\(env\(safe-area-inset-top,0px\),4px\)\}/.test(page) && /nx-edge--bottom\{bottom:0;height:max\(env\(safe-area-inset-bottom,0px\),4px\)\}/.test(page));
+check("nothing in the chrome reads the brand colour", !/brand/i.test(page.slice(page.indexOf("function ChatPageBackground"), page.indexOf("async function getCategories"))));
 
 // 3. html/body: the tenant's colour, beating the next-themes class.
 check(
   "html and body are painted from CHAT_SURFACE, with !important",
-  /html,body\{background-color:\$\{CHAT_SURFACE\[theme\]\}!important/.test(page)
+  /html,body\{background-color:\$\{surface\}!important/.test(page)
 );
-const backgrounds = page.match(/<ChatPageBackground /g)?.length ?? 0;
+const backgrounds = page.match(/<ChatPageBackground /g)?.length ?? 0; // strips are inside the component: every branch gets them
 // One per branch, whatever the branches are: a valid tenant, an invalid
 // link, and (since 2026-11-27) the database being unreachable.
 const pageComponent = page.slice(page.indexOf("export default async function ChatPage"));
@@ -67,7 +70,12 @@ check(
 );
 check(
   "nothing on the chat page reads the device colour scheme",
-  !/prefers-color-scheme|useTheme|matchMedia/.test(page + css),
+  // The two theme-color entries name both schemes with the SAME colour, so
+  // they are the one allowed mention: the colour never depends on the phone.
+  !/useTheme|matchMedia/.test(page + css) &&
+    !/prefers-color-scheme/.test(css) &&
+    (page.match(/prefers-color-scheme/g) ?? []).length === 2 &&
+    (page.match(/\{ media: "\(prefers-color-scheme: (?:light|dark)\)", color: CHAT_SURFACE\[theme\] \}/g) ?? []).length === 2,
   "a device-dependent colour here is exactly the bug"
 );
 
