@@ -34,15 +34,18 @@ const FIELDS: { key: keyof QualificationData; label: string; icon: typeof Stetho
 export function QualificationDetails({
   leadId,
   data,
+  defaultOpen = false,
 }: {
   leadId: string;
   data: QualificationData | null;
+  /** The lead's own page opens them: that is what the owner came for. */
+  defaultOpen?: boolean;
 }) {
   // <details> keeps its children mounted while collapsed, so without
   // tracking open state every lead on the page would sign and fetch its
   // photos immediately. Mounting LeadPhotos only once opened keeps the
   // signing genuinely on demand.
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
 
   const entries = FIELDS.map((field) => ({
     ...field,
@@ -62,6 +65,7 @@ export function QualificationDetails({
   return (
     <details
       className="group mt-3.5"
+      open={defaultOpen || undefined}
       onToggle={(e) => setIsOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="flex cursor-pointer select-none items-center gap-1.5 text-sm font-medium text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden hover:text-foreground">

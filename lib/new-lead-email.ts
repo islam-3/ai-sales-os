@@ -35,6 +35,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+/** The email goes out the moment the number is captured, before a photo or the rest may arrive. */
+export const LATER_NOTE = "More details may arrive after this email; open the lead for the latest.";
+
 export type LeadEmail = { subject: string; html: string; text: string };
 
 /** The email for one lead. Plain, short, English. */
@@ -50,14 +53,15 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
   const modelScore = lead.qualification_score;
   const score = modelScore !== null && modelScore > UNREACHABLE_SCORE_CAP && invalid ? UNREACHABLE_SCORE_CAP : modelScore;
   const whatsapp = whatsappLink(number);
-  const open = lead.session_id ? `${ctx.baseUrl.replace(/\/+$/, "")}/dashboard/conversations/${encodeURIComponent(lead.session_id)}?from=leads` : null;
+  // The lead's own page (the card, the photos, the link to the conversation).
+  const open = `${ctx.baseUrl.replace(/\/+$/, "")}/dashboard/leads/${encodeURIComponent(lead.id)}`;
 
   const rows: [string, string][] = [
     ["Name", name],
     ["Number", number ? `${number}${invalid ? " (looks invalid, check it with the visitor)" : ""}` : "none"],
     ["Goal", goal || "not stated"],
     ["Timing", timing || "not stated"],
-    ["Photo sent", photo ? "yes" : "no"],
+    ["Photo sent", photo ? "yes" : "not yet"],
     ["Score", score === null ? "none" : String(score)],
   ];
 
@@ -72,8 +76,9 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
     `</table>`,
     `<p style="margin:20px 0 0">`,
     whatsapp ? button(whatsapp, "WhatsApp", "#16a34a") : "",
-    open ? button(open, "Open lead", "#111827") : "",
+    button(open, "Open lead", "#111827"),
     `</p>`,
+    `<p style="margin:16px 0 0;font-size:13px;color:#6b7280">${escapeHtml(LATER_NOTE)}</p>`,
     `<p style="margin:24px 0 0;font-size:12px;color:#9ca3af">Naroxe. You can turn these emails off under Profile → Notifications.</p>`,
     `</div>`,
   ].join("");
@@ -83,7 +88,9 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
     whatsapp ? `WhatsApp: ${whatsapp}` : "",
-    open ? `Open lead: ${open}` : "",
+    `Open lead: ${open}`,
+    "",
+    LATER_NOTE,
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
   return { subject: `New lead: ${name}`, html, text: plain };
 }

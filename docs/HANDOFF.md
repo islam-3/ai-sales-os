@@ -118,6 +118,11 @@ No model call: adds $0 to the per-conversation cost.
 - **Launch list:** verify `getnaroxe.com` in Resend and set
   `EMAIL_FROM=Naroxe <leads@getnaroxe.com>`; until then
   `Naroxe <onboarding@resend.dev>` delivers only to the Resend account's own email.
+- **2026-12-27:** "Open lead" opens the lead's own page `/dashboard/leads/[leadId]`
+  (the card with details and photos open, and its link to the conversation), not
+  the conversation. "Photo sent" reads "not yet" instead of "no", with one line
+  under the details: "More details may arrive after this email; open the lead for
+  the latest." The email is still immediate.
 - **Tests:** `scripts/test-new-lead-email.ts` (53 checks: one email per lead, none
   for automated runs, switch off sends nothing, content, Resend call, card button).
 
@@ -142,6 +147,17 @@ round per fault.
 5. **Native review of all fixed sentences before launch** (7 languages: lead
    steps, price step, WhatsApp, reach-us, hesitation door, photo frames, help
    questions).
+6. **Flexible or unknown timing counts as answered.** After "ASAP" and
+   "Still I don't know" the reply asked again for dates or a month (prof-clinic,
+   lead "Sam", 2026-12-27). Same rule as Hmido's "Didn't decide yet".
+7. **A price question after the number is in** should say we will send the
+   quote to the number they gave.
+8. **A reply to "Still I don't know" ended without a next step.**
+9. **"A photo is fine." is still appended after a photo ask that already
+   names photos.**
+10. **"Open lead" for a lead of another account** should show a clear message,
+    not an empty page. Done for the new lead page (`/dashboard/leads/[leadId]`);
+    the conversation page still says only "no longer available".
 
 ---
 

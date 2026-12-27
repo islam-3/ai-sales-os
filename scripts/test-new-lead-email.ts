@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { degradedDatabaseTurn, degradedModelTurn } from "../lib/degraded-turn";
-import { buildLeadEmail, decideNotify, notifyNewLead, resendSender, type LeadForEmail, type NotifyDeps } from "../lib/new-lead-email";
+import { LATER_NOTE, buildLeadEmail, decideNotify, notifyNewLead, resendSender, type LeadForEmail, type NotifyDeps } from "../lib/new-lead-email";
 import { isAutomatedRun } from "../lib/test-tenant";
 import { newLeadEmailOn, parseNotificationSettings } from "../lib/notification-settings";
 import { whatsappLink } from "../lib/phone-number";
@@ -158,14 +158,17 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     const all = mail.html + mail.text;
     check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent<\/td><td[^>]*>yes/.test(mail.html));
     check("WhatsApp button points at wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && />WhatsApp</.test(mail.html));
-    check("Open lead button points at the lead page", mail.html.includes('href="https://app.example.com/dashboard/conversations/s1?from=leads"') && />Open lead</.test(mail.html));
-    check("photo no when nothing was sent", /Photo sent<\/td><td[^>]*>no/.test(buildLeadEmail({ ...LEAD, qualification_data: {} }, { baseUrl: "https://x.co" }).html));
+    check("Open lead button points at the lead's own page, not the conversation", mail.html.includes('href="https://app.example.com/dashboard/leads/l1"') && />Open lead</.test(mail.html) && !/conversations/.test(mail.html + mail.text));
+    const noPhoto = buildLeadEmail({ ...LEAD, qualification_data: {} }, { baseUrl: "https://x.co" });
+    check('no photo yet says "not yet", never "no"', /Photo sent<\/td><td[^>]*>not yet/.test(noPhoto.html) && /Photo sent: not yet/.test(noPhoto.text) && !/Photo sent<\/td><td[^>]*>no</.test(noPhoto.html));
+    check("one short line says more may arrive, in the html and the text", mail.html.includes(LATER_NOTE) && mail.text.includes(LATER_NOTE) && LATER_NOTE === "More details may arrive after this email; open the lead for the latest.");
     const bad = buildLeadEmail({ ...LEAD, contact_info: "+1222222222222222222", qualification_score: 80 }, { baseUrl: "https://x.co" });
     check("an invalid number is flagged, has no WhatsApp button, and the score is capped", /looks invalid/.test(bad.html) && !/wa\.me/.test(bad.html) && />40</.test(bad.html));
     const evil = buildLeadEmail({ ...LEAD, name: "<script>alert(1)</script>" }, { baseUrl: "https://x.co" });
     check("visitor text is escaped", !evil.html.includes("<script>") && evil.html.includes("&lt;script&gt;"));
     check("no industry words in the template", !/dental|dentist|clinic|patient|implant|medical|treatment|smile|realty|property/i.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")));
-    check("a lead without a conversation has no Open lead button", !/Open lead/.test(buildLeadEmail({ ...LEAD, session_id: null }, { baseUrl: "https://x.co" }).html));
+    check("a lead without a conversation still opens its own page", buildLeadEmail({ ...LEAD, session_id: null }, { baseUrl: "https://x.co" }).html.includes("/dashboard/leads/l1"));
+    check("the email is still sent at once, not held for a photo", !/setTimeout|sleep|delay/.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")));
   }
 
   console.log("Resend call");
@@ -197,6 +200,10 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     check("sent from the extraction that already runs after the reply, inside its try/catch", /await notifyOwnerOfNewLead\(sessionId, tenantId, notify\);\s*\} catch/.test(route));
     check("the claim is an update where owner_notified_at is null", /\.update\(\{ owner_notified_at: new Date\(\)\.toISOString\(\) \}\)[\s\S]{0,80}\.is\("owner_notified_at", null\)/.test(route));
     check("the migration adds the column", /add column if not exists owner_notified_at timestamptz/.test(read("supabase/migrations/20261224000000_lead_owner_notified.sql")));
+    const leadPage = read("app/dashboard/leads/[leadId]/page.tsx");
+    check("the lead page shows the card open, scoped to the owner's tenant", /<LeadCard lead=\{lead\} expanded/.test(leadPage) && /\.eq\("tenant_id", tenantId\)/.test(leadPage));
+    check("a lead of another account gets a clear message, not an empty page", /This lead is not available in your account/.test(leadPage));
+    check("the card links on to the conversation", /View conversation/.test(read("components/dashboard/LeadCard.tsx")));
     const profile = read("app/dashboard/profile/page.tsx");
     check("the Profile page shows the Notifications card", /<NotificationsForm/.test(profile));
   }

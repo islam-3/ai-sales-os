@@ -32,7 +32,7 @@ function ScoreBadge({ shown }: { shown: ShownScore }) {
   );
 }
 
-export function LeadCard({ lead }: { lead: LeadProfile }) {
+export function LeadCard({ lead, expanded = false }: { lead: LeadProfile; expanded?: boolean }) {
   return (
     <Card className="shadow-sm transition-colors hover:border-foreground/20">
       <CardContent className="p-5">
@@ -117,7 +117,7 @@ export function LeadCard({ lead }: { lead: LeadProfile }) {
           </div>
         </div>
 
-        <QualificationDetails leadId={lead.id} data={lead.qualification_data} />
+        <QualificationDetails leadId={lead.id} data={lead.qualification_data} defaultOpen={expanded} />
       </CardContent>
     </Card>
   );
