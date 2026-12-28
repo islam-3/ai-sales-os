@@ -133,6 +133,25 @@ No model call: adds $0 to the per-conversation cost.
 Small conversation faults go on this list and are fixed in batches, not one
 round per fault.
 
+**HIGH PRIORITY (first in the next batch)**
+
+0. **A "no" or a "don't know" is a timing answer, and must never be followed
+   by another timing question.** prof-clinic, visitor "Saleh", 2026-12-28
+   (session `80ff9c91-434f-43dd-9b94-7f42cad23cb0`): timing was asked three
+   times in a row, after the visitor answered "No", "No", "Still in dont
+   know":
+   1. "When are you planning to come to Istanbul—do you have dates or a month in mind?"
+      -> "No"
+   2. "Do you have a rough month in mind for your first visit to Istanbul?"
+      -> "No"
+   3. "Roughly when would you like to come?"
+      -> "Still in dont know"
+   The same fault as Hmido ("Didn't decide yet") and Sam ("ASAP"); item 6
+   below is the same rule. Any flexible, negative or unknown answer to the
+   timing question counts as answered; the check must be code (answered
+   items in the state block and the post-reply guard), measured on all three
+   conversations as regression cases.
+
 1. **R5:** a reply to "Can I talk to a real person?" gives contact details
    but no next step (persona 08, reply 1, `persona-suite-2026-12-23-b.md`).
    The first-reply help question did not appear; cause not found (offline the
