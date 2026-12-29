@@ -85,6 +85,85 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.8 Batch fix round (2026-12-29, merged `f10f24b`)
+
+Branch `claude/batch-fixes-2026-12-29`, merged to `master`. Vercel preview
+passed. Smoke test passed, 8 sessions, **$0.1459**, no new-lead email sent for
+smoke leads (`owner_notified_at` empty). Receipts:
+`passive-visitor-2026-12-29-{before,after}-{passive,engaged}.md`,
+`persona-suite-2026-12-29.md`. Free tests: all pass except
+`test-test-tenant-guard.ts` ("check-chat-live.ts posts directly"), which also
+fails on the previous master and was not touched.
+
+1. **Timing re-asked, root cause.** "No" is in the acknowledgement list
+   (correct everywhere else), so `collectedItems` and `nextLeadStep` did not
+   count a bare "No" as an answer to the timing question; "Still in dont
+   know", "ASAP" and "Didn't decide yet" were also not seen as answers. Second
+   cause: `ASKS.timing` only knew a few phrasings, so "do you have dates or a
+   month in mind?", "a rough month in mind" and "Is there a month you might be
+   able to travel?" were not recognised as timing questions, and
+   `withoutReaskedItems` could not remove them. Fix, in code: `isTimingAnswer`
+   (no / don't know / not sure / not decided / flexible / ASAP / whenever, in
+   the 7 languages; a plain yes/ok/thanks still is not an answer) used by both
+   places, and a wider timing-question test (`TIMING_QUESTION*`) in
+   `asksItem` and in the strip. Regression cases are the real conversations
+   of Saleh, Hmido and Sam (`scripts/_regression-conversations.ts`,
+   `scripts/test-timing-answers.ts`). Run on the master code, the three
+   re-asks were not removed; they are now.
+2. **Goal vs situation, root cause.** `visitorGoal()` kept the visitor's reply
+   to "how is it affecting you?" as typed, so a phone number, a name or "ok"
+   could be saved as `visitor_goal` ("+905521595286"), and the email printed
+   `visitor_goal` under "Goal" (Saleh: "I can't eat or even smile").
+   `lib/lead-goal.ts`: Goal = `main_concern` cut to the aim, Situation =
+   `visitor_goal`; a number, e-mail address, the lead's name or an
+   acknowledgement is never shown as either; "not stated" when missing. Used
+   by the lead card (two lines, also on the lead page) and the email.
+   `visitorGoal()` now rejects those answers at the source. The extraction
+   prompt defines `main_concern` as the aim, in a few words. No new model call.
+3. **Price question after the number is in:** `lib/quote-sent.ts`
+   (`ensureQuoteSent`, after the price step): "We will send the quote to the
+   number you gave." (7 languages) when the reply lacks it, then a next step
+   (a light question, or the photo ask when the case is still to be seen).
+4. **"A photo is fine."** is no longer asked for in the state line when the
+   owner's photo words name photos, and `withoutPhotoFine` removes the
+   sentence after an ask that names photos.
+5. **Start a new chat:** small header action (shown once there are messages;
+   7 languages) and `?new=1`, which clears the stored session; the parameter
+   is removed from the address.
+6. **Cost, honestly.** The reply's layout (static instructions first, per-turn
+   state in a later message) was already in place for the answer-gap judge and
+   the extraction. The one real difference was the extraction's
+   `prompt_cache_key`, the session id: each new conversation wrote the static
+   prefix again at 1.25x. It is now per tenant. Same two local cases
+   (2 conversations), before on master / after on the branch:
+
+   | call type | before | after |
+   |---|---|---|
+   | reply | $0.0378 | $0.0322 |
+   | lead extraction | $0.0297 | $0.0286 |
+   | signals + coverage | $0.0039 | $0.0038 |
+   | **total** | **$0.0715** | **$0.0647** |
+
+   Most of the reply difference is cache warmth (the before run started cold:
+   6,387 vs 1,212 cache-write tokens), not a change to the reply. The
+   extraction saving is about $0.001 for the two conversations (cache writes
+   3,422 -> 2,424 tokens). About 70% of the extraction cost is output tokens
+   ($5/M, about 114 tokens a turn of full JSON): that is the next lever, not
+   changed. The judge is not exercised by these cases (capture is skipped).
+7. **Prices (`lib/plans.ts`):** Starter $199, Growth $349, Pro $599 a month;
+   annual $1,990, $3,490, $5,990 ("2 months free"); same limits; buttons still
+   "Coming soon", no Paddle work.
+
+**Checker, persona suite 12-29 vs 12-23-b:** R5 1 -> 1 (persona 08 gone,
+persona 06 reply 8 new, same class), R13 auto 1 -> 0 (the hair reply is gone;
+5 review items before, 5 after, all the justified "team will confirm the
+price"), R6 0 -> 0 on the new run. The checker also flags one old receipt
+(`persona-suite-2026-12-22-c.md`, persona 12 reply 8) that it could not see
+before: timing re-asked after "maybe later", the same fault, now detected.
+Pair: both bars met, $0.0414 and $0.0233.
+
+---
+
 ## 0.7 New-lead email and WhatsApp button (2026-12-24, branch `claude/new-lead-email`, NOT merged)
 
 No model call: adds $0 to the per-conversation cost.
@@ -133,24 +212,9 @@ No model call: adds $0 to the per-conversation cost.
 Small conversation faults go on this list and are fixed in batches, not one
 round per fault.
 
-**HIGH PRIORITY (first in the next batch)**
-
-0. **A "no" or a "don't know" is a timing answer, and must never be followed
-   by another timing question.** prof-clinic, visitor "Saleh", 2026-12-28
-   (session `80ff9c91-434f-43dd-9b94-7f42cad23cb0`): timing was asked three
-   times in a row, after the visitor answered "No", "No", "Still in dont
-   know":
-   1. "When are you planning to come to Istanbul—do you have dates or a month in mind?"
-      -> "No"
-   2. "Do you have a rough month in mind for your first visit to Istanbul?"
-      -> "No"
-   3. "Roughly when would you like to come?"
-      -> "Still in dont know"
-   The same fault as Hmido ("Didn't decide yet") and Sam ("ASAP"); item 6
-   below is the same rule. Any flexible, negative or unknown answer to the
-   timing question counts as answered; the check must be code (answered
-   items in the state block and the post-reply guard), measured on all three
-   conversations as regression cases.
+**Done in the batch round of 2026-12-29 (section 0.8):** former items 0
+(timing answers), 6, 7 and 9, the goal/situation fault, the extraction cache
+key, the new-chat action and the prices.
 
 1. **R5:** a reply to "Can I talk to a real person?" gives contact details
    but no next step (persona 08, reply 1, `persona-suite-2026-12-23-b.md`).
@@ -166,15 +230,13 @@ round per fault.
 5. **Native review of all fixed sentences before launch** (7 languages: lead
    steps, price step, WhatsApp, reach-us, hesitation door, photo frames, help
    questions).
-6. **Flexible or unknown timing counts as answered.** After "ASAP" and
-   "Still I don't know" the reply asked again for dates or a month (prof-clinic,
-   lead "Sam", 2026-12-27). Same rule as Hmido's "Didn't decide yet".
-7. **A price question after the number is in** should say we will send the
-   quote to the number they gave.
-8. **A reply to "Still I don't know" ended without a next step.**
-9. **"A photo is fine." is still appended after a photo ask that already
-   names photos.**
-10. **"Open lead" for a lead of another account** should show a clear message,
+6. **A reply to "Still I don't know" ended without a next step** (Sam,
+   2026-12-27). The re-ask is gone (section 0.8); the missing next step may
+   remain. Watch it.
+7. **R5 in a new place:** persona 06 reply 8 (`persona-suite-2026-12-29.md`),
+   a reply after "ok" to the photo ask ends on our WhatsApp line with no
+   question. Same class as item 1.
+8. **"Open lead" for a lead of another account** should show a clear message,
     not an empty page. Done for the new lead page (`/dashboard/leads/[leadId]`);
     the conversation page still says only "no longer available".
 
