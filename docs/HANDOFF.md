@@ -85,6 +85,47 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.10 Missed new-lead email, prof-clinic (2026-12-29, merged `7d211e8`)
+
+Owner's manual chat (utm_source=facebook, paid, free-consultation) on prof-clinic:
+lead captured (name, number, score 85), source stored correctly
+(`qualification_data.source` and the first turn's meta), `owner_notified_at`
+set 2 minutes after creation, no `degraded_turns` rows, no `notifications`
+key (so on, address = account email), and no email in the inbox.
+
+**Cause: not proven.** Vercel logs are not readable from here and Resend's
+dashboard was not checked. What the data shows: the claim succeeded, so the
+decision to send was yes; the lead's real stored data builds the email without
+error (Source "Facebook ad · free-consultation · Dec"), so the ads-ready
+Source line is not what broke it; a send that threw would have released the
+claim (`owner_notified_at` would be empty), so either Resend accepted the mail
+and it was lost on the way (spam, suppression, bounce: check Resend's Emails
+list for that time), or the instance stopped between the claim and the send.
+**A real hole was found and closed:** any throw after the claim but before the
+send (building the email) went through the outer catch, which logged and left
+the lead claimed with nothing sent, for good.
+
+Fix: every exit after the claim now sends or releases it; the outcome is written
+to the lead (`qualification_data.lead_email = {status: sending|sent|failed,
+reason, at}`), so "why no email" is a database read; a claim still `sending`
+after 2 minutes is retried once (compare-and-swap; leads without that status,
+all older ones, are never re-sent); a failed read of the lead is logged; a Source
+or Goal line that cannot be built costs that line, not the email. Test:
+`scripts/test-lead-email-build.ts` (full source, referrer only, none, older
+lead, odd stored values, failure after the claim, stale claim).
+
+**The missed email for the prof-clinic lead** (`ce7167eb…`, session `d40341c9…`)
+can be resent by clearing its `owner_notified_at` (a write to prof-clinic:
+asked first, not done); the next turn on that conversation would then send it.
+
+**Smoke test of this merge FAILED, unrelated to the change:** "turn 7: wrong
+script (latin)" in the Chinese conversation. The reply to the number was
+"…方便的话可以在这里发送photos of your teeth, or a recent dental X-ray if you
+have one吗？": the lead step inserted the owner's English photo request into a
+Chinese sentence. This is open item 3 in section 0.6 (translate the
+`photo_requests` rows at save time), now seen by the smoke test. Cost
+$0.1557. Not fixed (no push without asking).
+
 ## 0.9 Ads-ready round (2026-12-29, merged `1b6b569`)
 
 Smoke test passed, 8 sessions, **$0.1463**, no new-lead email for smoke leads.
