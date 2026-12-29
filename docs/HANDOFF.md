@@ -85,6 +85,38 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.11 Inbox placement and photo requests in the visitor's language (2026-12-29, merged `967c736`)
+
+Smoke test passed, 8 sessions, **$0.1464**, no email for smoke leads.
+Local pair before merging: 3 passive conversations + 1 engaged, $0.1458
+total, every bar met (`docs/passive-visitor-2026-12-29.md` holds the engaged
+run; the passive three are in the console log only).
+
+**Lead emails can land in Gmail Promotions; owner WhatsApp alerts are the stronger fix.**
+(The prof-clinic email of 10:24 UTC was delivered but filed under Promotions.)
+Changes toward Primary: the email is plain lines and two plain text links
+(no buttons, colours, table, images, logo); a text part with the same content;
+subject "New lead: <name> (<business>)"; Source line "Facebook (paid),
+campaign: free-consultation"; no tracking, tags or List-Unsubscribe in the
+send (the Resend call sets none; open/click tracking is off at domain level);
+Profile > Notifications asks the owner to add leads@getnaroxe.com to contacts.
+The send is now handed to the host with `keepAlive` (waitUntil) and the route
+has `maxDuration = 60`. Not guaranteed: Gmail decides. The prof-clinic email
+was not resent.
+
+**Photo requests per language.** On saving the Business page, each new or
+edited photo request (rows and default) is translated once by `gpt-6-luna`
+into en/ar/ru/tr/es/zh/ja (the languages the fixed sentences exist in) and
+stored beside the text (`ask_t`, with the exact source text, so an edited text
+never shows a stale translation). Reply time uses the visitor's language, no
+model call; a missing translation falls back to the owner's words and the turn
+meta records `photoAskTranslation: "missing"`. Cost per save about $0.0004 for
+5 texts, nothing per conversation (README). Files: `lib/photo-request-i18n.ts`,
+`scripts/test-photo-request-i18n.ts`, `scripts/backfill-photo-translations.ts`.
+Backfill: test-clinic written ($0.00045); test-realty has no photo requests;
+**prof-clinic NOT written**: preview shown to the owner, waiting for a yes.
+The visitor's language outside those 7 still gets the model's own wording.
+
 ## 0.10 Missed new-lead email, prof-clinic (2026-12-29, merged `7d211e8`)
 
 Owner's manual chat (utm_source=facebook, paid, free-consultation) on prof-clinic:
@@ -331,9 +363,6 @@ key, the new-chat action and the prices.
 2. **R13:** the model's own "have the team contact you" sentence next to our
    closing line (hair persona, reply 9): `withoutTeamMentions` should rewrite
    or drop it when the closing step is present.
-3. **Translate the `photo_requests` rows once at save time** into the 7
-   languages (reuse the greeting translation and approval mechanism), so an
-   Arabic visitor never sees English words inside the Arabic sentence.
 4. **Spanish wording:** "Queremos que podamos orientarte" (fixed sentence).
 5. **Native review of all fixed sentences before launch** (7 languages: lead
    steps, price step, WhatsApp, reach-us, hesitation door, photo frames, help
