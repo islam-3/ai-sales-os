@@ -891,3 +891,23 @@
     transform: none;
   }
 }
+
+/* "Start a new chat": small and quiet, at the end of the header. Only shown
+   once there is a conversation to leave. */
+.nx-newchat {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  opacity: 0.75;
+  cursor: pointer;
+}
+.nx-newchat:hover:not(:disabled) { opacity: 1; }
+.nx-newchat:focus-visible { outline: 2px solid var(--nx-brand-focus); outline-offset: 2px; }
+.nx-newchat:disabled { opacity: 0.4; cursor: default; }

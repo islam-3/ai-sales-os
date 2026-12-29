@@ -128,14 +128,14 @@ export function priceStepLines(step: PriceStep, impatient: boolean): string[] {
       return [
         "",
         priceRule,
-        "They have already given their contact details. End the reply with one concrete next step: for an accurate quote we need to see their case, so invite them to attach a photo of it here in the chat.",
+        "They have already given their contact details. Say we will send the quote to the number they gave. End the reply with one concrete next step: for an accurate quote we need to see their case, so invite them to attach a photo of it here in the chat.",
         form,
       ];
     case "quote_follows":
       return [
         "",
         priceRule,
-        "They have already given everything we need to prepare a quote. Tell them the team will follow up with an accurate quote. Ask for nothing else.",
+        "They have already given everything we need to prepare a quote. Tell them we will send the quote to the number they gave. End with one short, light question: whether there is anything else they would like to know. Ask for nothing else.",
       ];
   }
 }

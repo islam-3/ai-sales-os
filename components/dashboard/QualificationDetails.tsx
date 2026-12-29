@@ -10,15 +10,13 @@ import {
   Flag,
   Languages,
   MapPin,
-  Stethoscope,
   User,
   FileText,
 } from "lucide-react";
 import { QualificationData } from "@/lib/dashboard";
 import { LeadPhotos } from "./LeadPhotos";
 
-const FIELDS: { key: keyof QualificationData; label: string; icon: typeof Stethoscope }[] = [
-  { key: "main_concern", label: "Main concern", icon: Stethoscope },
+const FIELDS: { key: keyof QualificationData; label: string; icon: typeof Flag }[] = [
   { key: "priority", label: "Priority", icon: Flag },
   { key: "timeline", label: "Timeline", icon: Clock },
   { key: "travel_country", label: "Travel country", icon: MapPin },

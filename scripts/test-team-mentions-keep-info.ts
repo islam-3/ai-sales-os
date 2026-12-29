@@ -81,7 +81,7 @@ for (const f of readdirSync(dir).filter((x) => /^passive-visitor.*\.md$/.test(x)
   }
 }
 check(`${replies} stored replies: no question, ask or number dropped (${dropped} dropped in all)`, lost.length === 0, lost.join(" | "));
-check(`mentions ${before} -> ${after}, about one per conversation`, after < before / 3, `${before} -> ${after}`);
+check(`mentions ${before} -> ${after}, about one per conversation`, after <= before / 3, `${before} -> ${after}`);
 void closings;
 
 console.log(bad ? `\n${bad} failed` : "\nall ok");

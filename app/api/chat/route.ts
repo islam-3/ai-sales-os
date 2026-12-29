@@ -19,6 +19,7 @@ import {
   photoPutOff,
   withoutContactAsks,
   withoutNameAsks,
+  withoutPhotoFine,
   withoutPhotoMentions,
   dropName,
   ensureHelpQuestion,
@@ -68,8 +69,10 @@ import { withoutRepeatedStatements } from "@/lib/said-before";
 import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
 import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
+import { extractionCacheKey } from "@/lib/lead-extraction";
 import { degradedDatabaseTurn, degradedModelTurn, type DegradedTurnRow } from "@/lib/degraded-turn";
 import { notifyNewLead, resendSender } from "@/lib/new-lead-email";
+import { ensureQuoteSent } from "@/lib/quote-sent";
 import type { TenantSettings } from "@/lib/tenant-settings";
 import { isAutomatedRun, OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
 import { openAIReply, replyModelChain, toOpenAIReplyRequest, type ChatMessage, type PromptBlock } from "@/lib/reply-openai";
@@ -468,7 +471,11 @@ async function extractAndSaveLead(
     // intended follow-up — a lead transcript view with an on-demand,
     // per-message translate action that never writes to storage — not a
     // gap left here by accident.
-    const result = await callLeadExtraction(openai, model, language, turns, sessionId);
+    // The cache key is the TENANT, like the reply's and the judge's: the
+    // instructions are the same for every conversation of a tenant, and a
+    // key per session made each new conversation write them again at 1.25x
+    // instead of reading them at 0.05x (lib/lead-extraction.ts).
+    const result = await callLeadExtraction(openai, model, language, turns, extractionCacheKey(tenantId));
 
     // This whole function already runs after the HTTP response is sent,
     // so awaiting here costs the visitor nothing — and awaiting means the
@@ -1209,7 +1216,7 @@ async function handleChat(body: Record<string, unknown>) {
           chatLanguage: tenant.settings.chat_language,
           photoAsk,
         });
-  const shaped = photoShaped === null ? null : photoShaped.reply;
+  const shaped = photoShaped === null ? null : withoutPhotoFine(photoShaped.reply); // drops "A photo is fine." after an ask that names photos
   // An early photo ask removed on a turn with no step of its own: the
   // number is the step.
   const effectiveStep: LeadStep =
@@ -1243,7 +1250,18 @@ async function handleChat(body: Record<string, unknown>) {
 
   // The lead step, if the reply left it out: our own fixed sentence, in
   // the visitor's language, before the leak check like the price step.
-  const led = priced === null ? null : ensureLeadStep(priced.reply, effectiveStep, {
+  // A price question with the number in: the quote goes to the number they
+  // gave, then a next step (lib/quote-sent.ts).
+  const quoted =
+    priced === null
+      ? null
+      : ensureQuoteSent(priced.reply, priceStep, {
+          impatient: signals.impatience,
+          visitorMessages: visitorSoFar,
+          chatLanguage: tenant.settings.chat_language,
+          photoAsk,
+        });
+  const led = quoted === null ? null : ensureLeadStep(quoted.reply, effectiveStep, {
     visitorMessages: visitorSoFar,
     chatLanguage: tenant.settings.chat_language,
     previousReply: [...(history ?? [])].reverse().find((row) => row.role === "assistant")?.content,

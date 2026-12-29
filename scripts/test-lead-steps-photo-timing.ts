@@ -142,7 +142,7 @@ const arHistory: T[] = [A("أهلاً! كيف يمكننا مساعدتك؟"), V
 const ar = servedAfterDrop(arHistory, "شكراً لك. في أي شهر يمكنك القدوم؟", "ar");
 check("Arabic: the timing question is dropped and the fallback offer is in Arabic", !/شهر/.test(ar.final) && /[؟?]\s*$/.test(ar.final) && /[\u0600-\u06FF]/.test(ar.final.split("\n").pop() ?? ""), JSON.stringify(ar.final));
 const routeSrc = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
-check("the route drops the question before the lead step and before the must-lead fallback", routeSrc.indexOf("withoutReaskedItems(singleQuestion") > 0 && routeSrc.indexOf("withoutReaskedItems(singleQuestion") < routeSrc.indexOf("ensureLeadStep(priced.reply") && routeSrc.indexOf("ensureLeadStep(priced.reply") < routeSrc.indexOf("ensureLeads(beforeLeads"));
+check("the route drops the question before the lead step and before the must-lead fallback", routeSrc.indexOf("withoutReaskedItems(singleQuestion") > 0 && routeSrc.indexOf("withoutReaskedItems(singleQuestion") < routeSrc.indexOf("ensureLeadStep(quoted.reply") && routeSrc.indexOf("ensureLeadStep(quoted.reply") < routeSrc.indexOf("ensureLeads(beforeLeads"));
 check("a reply whose other question remains is not given a second one", servedAfterDrop(toNumber, "Thank you.\n\nWhich month suits you?\n\nAny allergies?").final.match(/[?？؟]/g)?.length === 1);
 
 for (const answer of ["Whenever you want", "any time", "Anytime", "flexible", "I'm flexible", "not sure yet", "whenever"]) {

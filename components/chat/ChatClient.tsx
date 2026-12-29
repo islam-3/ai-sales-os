@@ -3,7 +3,9 @@
 import { useState, useRef, useEffect, FormEvent, ChangeEvent, CSSProperties } from "react";
 import type { ChatPalette, ChatTheme } from "@/lib/branding";
 import { splitStoredGreeting } from "@/lib/chat-intro";
-import { readStoredSession, writeStoredSession } from "@/lib/resume";
+import { readStoredSession, writeStoredSession, clearStoredSession } from "@/lib/resume";
+import { NEW_CHAT_LABELS, wantsNewChat, withoutNewParam } from "@/lib/new-chat";
+import type { FallbackLanguage } from "@/lib/safe-fallback";
 
 type Message = {
   role: "user" | "assistant";
@@ -39,6 +41,7 @@ export function ChatClient({
   greetingSub,
   direction,
   starterChips,
+  uiLanguage = "en",
 }: {
   slug: string;
   businessName: string;
@@ -55,6 +58,8 @@ export function ChatClient({
   /** Layout direction, from the language the tenant greets visitors in. */
   direction: "ltr" | "rtl";
   starterChips: string[];
+  /** The language of the "Start a new chat" label: the one this page greets in. */
+  uiLanguage?: FallbackLanguage;
 }) {
   // One session_id per CONVERSATION, not per page load.
   //
@@ -132,6 +137,15 @@ export function ChatClient({
     let cancelled = false;
 
     (async () => {
+      // `?new=1`: a fresh conversation, whatever is stored. The parameter is
+      // removed from the address so a refresh resumes THIS new chat.
+      if (wantsNewChat(window.location.search)) {
+        clearStoredSession(slug);
+        writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
+        window.history.replaceState(null, "", withoutNewParam(window.location.pathname, window.location.search, window.location.hash));
+        setRestoring(false);
+        return;
+      }
       const stored = readStoredSession(slug);
       if (!stored) {
         writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
@@ -192,6 +206,23 @@ export function ChatClient({
     // listing it would re-run the restore against the id it just adopted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
+
+  // "Start a new chat": a new session id and an empty page. The old
+  // conversation stays as it was in the database, with its lead.
+  const startNewChat = () => {
+    if (isLoading) return;
+    const id = crypto.randomUUID();
+    setSessionId(id);
+    setMessages([]);
+    setRestoredGreeting(null);
+    setInput("");
+    setSelectedFile(null);
+    setSelectedPreview(null);
+    setPhotoConsentGiven(false);
+    setShowPhotoConsent(false);
+    hasSent.current = false;
+    writeStoredSession(slug, { id, startedAt: Date.now() });
+  };
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -380,6 +411,11 @@ export function ChatClient({
               <span>{subline ? `Online · ${subline}` : "Online · replies instantly"}</span>
             </div>
           </div>
+          {messages.length > 0 && (
+            <button type="button" className="nx-newchat" onClick={startNewChat} disabled={isLoading}>
+              {NEW_CHAT_LABELS[uiLanguage]}
+            </button>
+          )}
         </div>
       </header>
 

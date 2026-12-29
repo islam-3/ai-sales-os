@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Plan } from "@/lib/plans";
+import { ANNUAL_MONTHS_FREE, type Plan } from "@/lib/plans";
 
 // One purchasable plan.
 //
@@ -45,6 +45,12 @@ export function PlanCard({
         </span>
         <span className="text-sm text-muted-foreground"> / month</span>
       </p>
+      {plan.annualPriceUsd !== null && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          or ${plan.annualPriceUsd.toLocaleString("en-US")} / year{" "}
+          <span className="font-medium text-foreground">({ANNUAL_MONTHS_FREE} months free)</span>
+        </p>
+      )}
 
       <ul className="mt-3 flex flex-1 flex-col gap-1.5">
         {plan.features.map((feature) => (
