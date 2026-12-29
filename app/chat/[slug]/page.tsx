@@ -269,6 +269,7 @@ export default async function ChatPage({ params }: { params: { slug: string } })
         greeting={intro.greeting}
         greetingTitle={intro.title}
         greetingSub={intro.sub}
+        pixelId={settings.meta_pixel_id}
         uiLanguage={fallbackLanguage([intro.greeting], settings.chat_language) ?? "en"}
         starterChips={intro.chips}
       />

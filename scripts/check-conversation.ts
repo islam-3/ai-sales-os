@@ -189,6 +189,8 @@ async function main() {
       for (const v of violations) console.log(`  ${v.rule} reply ${v.reply}${v.severity === "review" ? " (review)" : ""}: ${v.detail}`);
     }
   }
+  // A report by default (old receipts hold known faults). --strict makes it a test: exit 1 on any real violation.
+  if (flag("strict") && all.some((a) => a.violations.some((v) => v.severity === "violation"))) process.exitCode = 1;
 }
 
 main().catch((e) => {

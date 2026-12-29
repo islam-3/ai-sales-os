@@ -5,11 +5,17 @@ import { StatusDropdown } from "./StatusDropdown";
 import { QualificationDetails } from "./QualificationDetails";
 import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES, shownScore, type ShownScore } from "@/lib/dashboard";
 import { goalAndSituation, NOT_STATED } from "@/lib/lead-goal";
+import { describeSource, sourceOfLead } from "@/lib/lead-source";
 import { needsCountryCode, numberLooksInvalid, whatsappLink } from "@/lib/phone-number";
 
 function GoalAndSituation({ lead }: { lead: LeadProfile }) {
   const { goal, situation } = goalAndSituation(lead.qualification_data, { name: lead.name, contact: lead.contact_info });
-  const rows: [string, string | null][] = [["Goal", goal], ["Situation", situation]];
+  const rows: [string, string | null][] = [
+    ["Goal", goal],
+    ["Situation", situation],
+    // Where the visit came from: "Facebook ad · free-consultation · Dec", or "Direct".
+    ["Source", describeSource(sourceOfLead(lead.qualification_data), lead.created_at)],
+  ];
   return (
     <dl className="mt-4 space-y-1.5 text-sm">
       {rows.map(([label, value]) => (

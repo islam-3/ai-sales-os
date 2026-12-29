@@ -40,3 +40,4 @@ backups/
 
 # Supabase CLI scratch, written by any npx supabase invocation
 supabase/.temp/
+.exit-mutants/

@@ -4,6 +4,7 @@ import { DashboardShell, DashboardMessage } from "@/components/dashboard/Dashboa
 import { BusinessIdentityForm } from "@/components/dashboard/business/BusinessIdentityForm";
 import { BrandingForm } from "@/components/dashboard/business/BrandingForm";
 import { LocationContactForm } from "@/components/dashboard/business/LocationContactForm";
+import { AdvertisingForm } from "@/components/dashboard/business/AdvertisingForm";
 import { OperationsForm } from "@/components/dashboard/business/OperationsForm";
 import { ChatGreetingCard } from "@/components/dashboard/business/ChatGreetingCard";
 import { buildChatIntro, deriveChips } from "@/lib/chat-intro";
@@ -101,6 +102,7 @@ export default async function BusinessPage() {
         />
         <LocationContactForm initial={settings} />
         <OperationsForm initial={settings} />
+        <AdvertisingForm initial={settings} />
         <ChatGreetingCard
           settings={settings}
           businessName={tenant.business_name ?? ""}

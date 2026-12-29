@@ -4,6 +4,10 @@ import { useState, useRef, useEffect, FormEvent, ChangeEvent, CSSProperties } fr
 import type { ChatPalette, ChatTheme } from "@/lib/branding";
 import { splitStoredGreeting } from "@/lib/chat-intro";
 import { readStoredSession, writeStoredSession, clearStoredSession } from "@/lib/resume";
+import Script from "next/script";
+import { captureSource, noteExistingLead, readSourceFor, rememberSource, trackLeadOnce } from "@/lib/chat-tracking";
+import type { LeadSource } from "@/lib/lead-source";
+import { PIXEL_NOTICE, pixelBootstrap } from "@/lib/meta-pixel";
 import { NEW_CHAT_LABELS, wantsNewChat, withoutNewParam } from "@/lib/new-chat";
 import type { FallbackLanguage } from "@/lib/safe-fallback";
 
@@ -42,6 +46,7 @@ export function ChatClient({
   direction,
   starterChips,
   uiLanguage = "en",
+  pixelId,
 }: {
   slug: string;
   businessName: string;
@@ -60,6 +65,8 @@ export function ChatClient({
   starterChips: string[];
   /** The language of the "Start a new chat" label: the one this page greets in. */
   uiLanguage?: FallbackLanguage;
+  /** The tenant's Meta Pixel ID (digits). Absent: nothing is loaded. */
+  pixelId?: string;
 }) {
   // One session_id per CONVERSATION, not per page load.
   //
@@ -78,6 +85,8 @@ export function ChatClient({
   // message cannot race it. The stored value is adopted in the effect
   // below, which is also where the transcript comes back.
   const [sessionId, setSessionId] = useState(() => crypto.randomUUID());
+  // Where this visit came from, read once on the first load of the session (lib/lead-source.ts).
+  const sourceRef = useRef<LeadSource | undefined>(undefined);
   const [messages, setMessages] = useState<Message[]>([]);
   // The greeting as the visitor ACTUALLY SAW IT, read back from the
   // transcript. Never the server's current one: those differ whenever
@@ -142,12 +151,14 @@ export function ChatClient({
       if (wantsNewChat(window.location.search)) {
         clearStoredSession(slug);
         writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
+        sourceRef.current = captureSource(slug, sessionId);
         window.history.replaceState(null, "", withoutNewParam(window.location.pathname, window.location.search, window.location.hash));
         setRestoring(false);
         return;
       }
       const stored = readStoredSession(slug);
       if (!stored) {
+        sourceRef.current = captureSource(slug, sessionId);
         writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
         setRestoring(false);
         return;
@@ -169,12 +180,16 @@ export function ChatClient({
         if (restored.length === 0) {
           // Expired, empty, or refused. A new conversation, and the new
           // id replaces the old one so the next refresh resumes THIS one.
+          sourceRef.current = captureSource(slug, sessionId);
           writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
           setRestoring(false);
           return;
         }
 
         setSessionId(stored.id);
+        // A resumed conversation keeps the source it started with, and a lead it already had is not counted again.
+        sourceRef.current = readSourceFor(slug, stored.id);
+        noteExistingLead(stored.id, restored.filter((m) => m.role === "user").map((m) => m.content));
 
         // The first stored turn is the greeting the route saved when this
         // conversation began. It is lifted out of the thread and shown in
@@ -193,7 +208,10 @@ export function ChatClient({
           }))
         );
       } catch {
-        if (!cancelled) writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
+        if (!cancelled) {
+          sourceRef.current = captureSource(slug, sessionId);
+          writeStoredSession(slug, { id: sessionId, startedAt: Date.now() });
+        }
       } finally {
         if (!cancelled) setRestoring(false);
       }
@@ -222,6 +240,8 @@ export function ChatClient({
     setShowPhotoConsent(false);
     hasSent.current = false;
     writeStoredSession(slug, { id, startedAt: Date.now() });
+    // The same visit, so the same source, now tied to the new conversation.
+    rememberSource(slug, id, sourceRef.current);
   };
 
   useEffect(() => {
@@ -350,11 +370,15 @@ export function ChatClient({
           // greeting into the stored history.
           openingMessage:
             messages.length === 0 && restoredGreeting === null ? greeting : undefined,
+          // Where the visit came from; the server keeps the first one it is given.
+          source: sourceRef.current,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Something went wrong");
+      // The first message that carries a contact number: one "Lead" event for this conversation.
+      trackLeadOnce(pixelId, sessionId, trimmed);
 
       setMessages((prev) => [
         ...prev,
@@ -394,6 +418,12 @@ export function ChatClient({
       // in chat.css; only what varies per business is inlined.
       style={palette as CSSProperties}
     >
+      {/* The tenant's Meta Pixel, only when one is set: otherwise nothing is loaded. */}
+      {pixelId && (
+        <Script id="meta-pixel" strategy="afterInteractive">
+          {pixelBootstrap(pixelId)}
+        </Script>
+      )}
       {/* ── Header ────────────────────────────────────────────────── */}
       <header className="nx-header">
         <div className="nx-header__inner">
@@ -587,6 +617,7 @@ export function ChatClient({
           <a href="/terms" target="_blank" rel="noreferrer">
             Terms
           </a>
+          {pixelId && <> · {PIXEL_NOTICE[uiLanguage]}</>}
         </p>
         </div>
       </form>
