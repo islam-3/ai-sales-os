@@ -389,6 +389,18 @@ key, the new-chat action and the prices.
 8. **"Open lead" for a lead of another account** should show a clear message,
     not an empty page. Done for the new lead page (`/dashboard/leads/[leadId]`);
     the conversation page still says only "no longer available".
+9. **Timing re-ask, Arabic (prof-clinic, 2026-12-29, Haitham):** the visitor
+   answered the timing question with a bare "اسبوع" (a week) and the
+   assistant asked again: "هل تقصد أنك تخطط للمجيء بعد أسبوع، وما التاريخ
+   التقريبي؟". A bare duration word given as the reply to a timing question
+   must count as a timing answer, in all supported languages. Add it to the
+   timing regression tests when fixed.
+10. **Inserted photo request phrasing, Arabic:** "...أو صورة أشعة سينية حديثة
+    للأسنان إن كانت لديك هنا إن أمكن؟". The fixed "here if possible" tail is
+    appended after a row that already ends in a condition ("إن كانت لديك"),
+    which reads clumsily. Place "here" naturally and drop "if possible" when
+    the row already has a condition, in all languages (`PHOTO_FRAMES` in
+    `lib/lead-steps.ts`).
 
 ---
 
