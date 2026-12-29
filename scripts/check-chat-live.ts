@@ -12,11 +12,23 @@
 // failing for an unknown stretch, up to a week, and nothing said so.
 
 import { allSafeFallbacks } from "../lib/safe-fallback";
+import { refusalMessage, TEST_TENANT_SLUG } from "../lib/test-tenant";
 
 const BASE = (process.env.BASE_URL ?? "").replace(/\/$/, "");
-const SLUG = process.env.SLUG ?? "test-clinic";
+// Pinned, not read from SLUG: this script posts to /api/chat itself (the CI
+// job has no database access, so it cannot use say() in _chat-client.ts,
+// which checks the tenant's is_test flag first). Instead of a check it
+// cannot make, it can only ever talk to the one designated test tenant. A
+// SLUG in the environment that names anything else is refused before any
+// request is built (scripts/test-test-tenant-guard.ts runs it that way).
+const SLUG = TEST_TENANT_SLUG;
 
 async function main() {
+  if (process.env.SLUG && process.env.SLUG !== TEST_TENANT_SLUG) {
+    console.error(refusalMessage(process.env.SLUG));
+    process.exitCode = 1;
+    return;
+  }
   if (process.env.LIVE !== "1" || !BASE) {
     console.log("(skipped: one paid chat turn — set LIVE=1 and BASE_URL)");
     return;
