@@ -69,6 +69,12 @@ const CHAT_POST = [
   /\$\{BASE\}\/api\/chat(?![\w/-])/,
 ];
 
+// The one script allowed to post by itself: the production health check, which
+// runs in CI without database access, so it cannot make say()'s is_test
+// check. It is allowed only while it is pinned to the test tenant, which is
+// asserted below by reading it AND by running it.
+const PINNED = ["check-chat-live.ts"];
+
 const dir = join(process.cwd(), "scripts");
 const offenders: string[] = [];
 readdirSync(dir)
@@ -76,7 +82,7 @@ readdirSync(dir)
   // carries a sample of a forbidden call so the pattern can be checked
   // against one, and a sweep that flagged its own specimen would be
   // reporting the test rather than the code.
-  .filter((f) => f.endsWith(".ts") && f !== "_chat-client.ts" && f !== "test-test-tenant-guard.ts")
+  .filter((f) => f.endsWith(".ts") && f !== "_chat-client.ts" && f !== "test-test-tenant-guard.ts" && !PINNED.includes(f))
   .forEach((file) => {
     const src = readFileSync(join(dir, file), "utf8");
     // A string mentioning the route in a comment or a message is fine.
@@ -135,4 +141,21 @@ check(
   "reading through a parser it does not control would make the guard depend on that parser"
 );
 
+console.log("\n--- the health check cannot be aimed at another tenant ---");
+{
+  const src = readFileSync(join(dir, "check-chat-live.ts"), "utf8");
+  check("it takes its slug from TEST_TENANT_SLUG, never from the environment", /const SLUG = TEST_TENANT_SLUG;/.test(src) && !/process\.env\.SLUG\s*\?\?/.test(src) && !/slug:\s*process\.env/.test(src));
+  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
+  // BASE_URL points at a closed local port: if it ever got as far as a request, this would
+  // print "no answer from"; a refusal must come first.
+  for (const slug of ["prof-clinic", "some-real-business", "test-realty"]) {
+    const r = spawnSync("npx", ["tsx", "scripts/check-chat-live.ts"], { env: { ...process.env, LIVE: "1", BASE_URL: "http://127.0.0.1:9", SLUG: slug }, encoding: "utf8" });
+    const out = `${r.stdout}${r.stderr}`;
+    check(`SLUG=${slug}: refused, exit 1, no request attempted`, r.status === 1 && !/no answer from/.test(out) && !/chat ok/.test(out), out.slice(-300));
+  }
+  const ok = spawnSync("npx", ["tsx", "scripts/check-chat-live.ts"], { env: { ...process.env, LIVE: "1", BASE_URL: "http://127.0.0.1:9", SLUG: "" }, encoding: "utf8" });
+  check("without SLUG it goes on to test-clinic (the request fails on the closed port, as it should)", /no answer from/.test(`${ok.stdout}${ok.stderr}`));
+}
+
 console.log(bad ? `\n${bad} FAILING` : "\nall test-tenant guard tests passed");
+process.exitCode = bad ? 1 : 0;
