@@ -85,6 +85,62 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.9 Ads-ready round (2026-12-29, merged `1b6b569`)
+
+Smoke test passed, 8 sessions, **$0.1463**, no new-lead email for smoke leads.
+Local pair before merging: $0.0472 and $0.0242, every bar met
+(`passive-visitor-2026-12-29-ads-*.md`). Checker over all receipts: unchanged
+from the previous round.
+
+0. **Test exit codes.** `scripts/test-exit-codes.ts` runs every `test-*.ts`
+   twice from a copy: once with its failure counter starting at 1, once with
+   every `check()` forced to fail, and requires a non-zero exit. Result: only
+   `test-test-tenant-guard.ts` was silent (fixed the day before); the other 60
+   exit correctly. Paid tests that skip without `LIVE=1` (the dialect judge)
+   are checked by reading their exit line; `test-strip-markup.ts` counts
+   failures its own way and is checked the same way. `check-conversation.ts`
+   is a report, so it keeps exiting 0 by default; `--strict` makes it exit 1 on
+   any real violation. **`test-capture-cap.ts` is flaky** (one red run in a full
+   pass, three green re-runs; it writes to the database): on the open list
+   (item 1a in section 0.6).
+1. **Meta Pixel per tenant.** Business page, card "Advertising", field "Meta
+   Pixel ID" (digits only, optional; `settings.meta_pixel_id`). Set: the chat
+   page loads the pixel (`next/script`), sends PageView, and sends `Lead` once
+   per conversation when a message first carries a number (7-15 digits),
+   `eventID = lead-<sessionId>`; a resumed conversation that already gave a
+   number does not fire again; the privacy line says so in the page's
+   language. Empty: nothing loads. **Next step: server-side Conversions API**
+   (reuse the same event id for deduplication); not built.
+2. **Lead source.** The chat page reads the utm parameters, fbclid, gclid and
+   the referrer host on the first load of a session (the widget passes the host
+   page's referrer as `ref`), sends them as `source` with each message; the
+   route validates them (`lib/lead-source.ts`), stores the first one in
+   `lead_profile.qualification_data.source` and in the first turn's `meta`.
+   Card and email show a line such as "Facebook ad · free-consultation · Dec",
+   or "Direct". No migration.
+3. **Website chat button.** `public/widget.js` + `GET /api/widget/config`
+   (name, colour, language; public, CORS open). Shadow DOM, no cookies or
+   storage, plain ASCII, one guard flag. Desktop: panel with the chat;
+   phone (narrow window, or small touch screen): the full chat page in a new
+   tab; host-page UTM parameters pass through. Snippet with copy button on the
+   dashboard under the chat link. Tested in a real browser against a stub
+   (`test-widget.ts`).
+
+**Testing by hand.**
+- Pixel: set a Pixel ID on test-clinic's Business page, open
+  `/chat/test-clinic?utm_source=facebook&utm_campaign=x`, check in Meta's Pixel
+  Helper (or DevTools Network, `facebook.com/tr`) for PageView, send a message
+  with a phone number, see one `Lead` with the event id; clear the field and
+  reload: no Meta request. Free scripted version (stubs `/api/chat` and Meta,
+  writes nothing): `BASE_URL=... EXPECT_PIXEL=<id> npx tsx
+  scripts/check-ads-browser.ts` (with the id temporarily saved on test-clinic).
+- Source: open the chat link with the parameters above, give a name and number,
+  open the lead in the dashboard: Source line; the email too. No parameters:
+  "Direct".
+- Widget: paste the snippet from the dashboard into any HTML page, open it on a
+  desktop (panel) and a phone (full page), add `?utm_source=...` to the page and
+  check the lead's source.
+
 ## 0.8 Batch fix round (2026-12-29, merged `f10f24b`)
 
 Branch `claude/batch-fixes-2026-12-29`, merged to `master`. Vercel preview
@@ -225,6 +281,8 @@ round per fault.
 (timing answers), 6, 7 and 9, the goal/situation fault, the extraction cache
 key, the new-chat action and the prices.
 
+1a. **`test-capture-cap.ts` is flaky** (see 0.9): find which step and make it
+   deterministic.
 1. **R5:** a reply to "Can I talk to a real person?" gives contact details
    but no next step (persona 08, reply 1, `persona-suite-2026-12-23-b.md`).
    The first-reply help question did not appear; cause not found (offline the
