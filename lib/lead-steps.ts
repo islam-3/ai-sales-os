@@ -51,9 +51,33 @@ export const ASKS: Record<LeadItem, RegExp> = {
   contact: /(phone|whatsapp|contact|mobile) number|your number|best number|reach you|how (can|could|should) (we|the team) (reach|contact)|رقمك|رقم (الهاتف|الجوال|واتساب|الواتساب|للتواصل)|ваш номер|по какому номеру|номер телефона|номер для связи|номер whatsapp|ваш телефон|电话|号码|手机|联系方式|numaranız|numaranızı|numara|telefon numara|whatsapp numara|tu número|su número|número para|número de (teléfono|whatsapp)|電話番号|連絡先/i,
   // Generic for any business: the goal, or how the situation affects them.
   understand: /hoping to (achieve|change|get|improve)|hope to (achieve|change|get)|what (would|do) you (most )?(like|want|hope) to (achieve|change|improve)|main thing you|how (is|has) (it|this|that|the [a-z ]{1,30}) (been )?affect|affecting you|what has (that|it|this) been like|matters? (most )?to you|your (main )?goal|يؤثر عليك|أثّر عليك|أثر عليك|تأمل في تحقيق|تأمل أن|هدفك|влияет|повлиял|добиться|чего вам (больше всего )?хочется|最希望|想达到|影响|başarmayı|etkiliyor|etkiledi|umuyorsunuz|conseguir|afectando|afectado|esperas lograr|かなえたい|影響|tell (us|me)\b[^.?!]{0,25}\babout (your|the) (situation|case|story|experience)|about your (situation|case|story)|(sobre|de) (tu|su) (situación|caso|historia)|tu situación|su situación|عن (وضعك|حالتك|وضعكم|حالتكم)|о (вашей )?ситуации|расскажите (нам )?(немного )?о|durumunuz\w* hakkında|(cuéntanos|cuéntame|háblanos|platícanos) (un poco )?(de|sobre) (tu|su) (situación|caso)|(您|你)的(情况|状况|处境)|状況について|ご状況/i,
-  timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ/i,
+  timing: /when (would|could|do|are) you (like to |planning to |thinking of |hoping to )?(come|travel|visit|fly)|which month|what month|when you('d| would) (be able to|like to) (come|travel)|timing|travel dates|متى (تفكر|تخطط|تنوي|يمكنك|تحب|تقريب)|(تود|تودّ|ترغب في|تريد) (القدوم|المجيء|السفر)|في أي شهر|أي شهر|когда (вы )?(планируете|хотели бы|сможете)|в каком месяце|什么时候(来|过来|方便|打算|计划)|哪个月|ne zaman (gelmeyi|gelmek|seyahat)|hangi ay|cuándo (te gustaría|podrías|piensas|planeas|quieres) (venir|viajar)|qué mes|いつ頃|いつごろ|dates? (or|and) (a )?month|month in mind|dates in mind|rough(ly)? (month|when|dates)|a rough (month|time)|(any|which|what|specific|exact) dates|how soon|when (are|were|will|can) you (be )?(planning|thinking|hoping|able|coming|travel|arriv)|when (do|did) you (plan|think|hope) to (come|travel|visit|arrive)|(موعد|تاريخ) (زيارتك|قدومك|سفرك|وصولك|القدوم|السفر)|متى (ستأتي|تأتي|ستزور|تزور|ستسافر|تسافر)|(شهر|موعد|تاريخ) (معين|تقريبي)|(في بالك|في ذهنك|تفكر فيه) (شهر|موعد|تاريخ)|когда (вы )?(приедете|прилетите|думаете|собираетесь|хотите) (приехать|прилететь)?|какие даты|примерные даты|какой месяц|даты или месяц|(hangi|ne gibi) tarih|tarih(ler)? (veya|ya da) ay|aklınızda (bir )?(ay|tarih)|ne zaman (gelebilirsiniz|gelirsiniz|ziyaret)|(qué|que) fechas|fechas? (o|y) (un )?mes|un mes en mente|fechas en mente|(más o menos|aproximadamente) cuándo|cuándo (vendrías|vendrá|podrías venir|piensas venir|planeas viajar)|(哪些|什么|具体)日期|哪个月份|几月份|大概(什么时候|何时)|何时(来|到访|过来)|有(具体)?日期|心里有(月份|日期)|何月|日程|ご予定の(日|時期)|いつ(来|訪|お越し)|時期(は|を)/i,
   photo: /photo|picture|x-?ray|panoramic|\bscan\b|صورة|صور |أشعة|фото|снимок|снимк|照片|图片|X光|片子|fotoğraf|röntgen|\bfoto|radiograf|imagen|写真|рентген|томограф|レントゲン/i,
 };
+
+/**
+ * Any QUESTION about when they would come: a month or dates next to a
+ * travel verb ("Is there a month you might be able to travel?", Hmido,
+ * 2026-12-26, after "Didn't decide yet"). Only ever tested on a question
+ * sentence: in a statement ("two visits over four months") the same words
+ * are not an ask.
+ */
+/** English: the sentence has to be a question ABOUT the time, not a request that happens to mention one. */
+const TIMING_QUESTION_EN = new RegExp(
+  "^[^a-z]*(is there|are there|do you|does|did you|have you|what|which|any|when|would you|could you tell|can you tell|how soon|roughly|approximately)\\b" +
+    "(?![^.!?\\n]*\\b(share|send|upload|attach|photos?|x-?rays?|pictures?|scans?|email|whatsapp|number)\\b)" +
+    "[^.!?\\n]*(\\b(months?|dates?|weeks?|season|time of year)\\b|\\bwhen\\b)[^.!?\\n]*",
+  "i"
+);
+const TIMING_QUESTION = new RegExp(
+  "متى[^.!?؟\\n]{0,30}(تأتي|تاتي|تقدم|تزور|تسافر|ستأتي|تخطط|تفكر|القدوم|السفر|الوصول)|(أي|اي) شهر|شهر (تفضل|تفكر|معين)|تاريخ (القدوم|السفر|الوصول)|موعد (القدوم|السفر|الزيارة|الوصول)" +
+    "|когда[^.!?\\n]{0,40}(приех|прилет|планиру|собира|хотите|смож|думаете)|(какой|каком) месяц|какие даты|(примерные|точные) даты" +
+    "|ne zaman[^.!?\\n]{0,30}(gel|ziyaret|seyahat|plan)|hangi (ay|tarih)|tarih\\w* (veya|ya da) ay" +
+    "|cuándo[^.!?\\n]{0,30}(venir|viajar|vendr|llegar|piens|plane|quier|podr)|qué (mes|fechas?)|fechas? (o|y) (un )?mes|un mes en mente" +
+    "|什么时候(来|过来|到|打算|计划|方便)|何时(来|到|过来)|哪个月|几月|大概(什么时候|何时)|日期" +
+    "|いつ(頃|ごろ|来|訪|お越し|ご来院)|何月|日程",
+  "iu"
+);
 
 /** Asking the visitor to double-check a number that looks wrong. */
 export const NUMBER_CHECK = /double-check|doesn't look (quite )?right|does not look (quite )?right|check (the|that|your) number|غير صحيح|التأكد منه|проверить (его|номер)|kontrol edebilir|doğru görünmüyor|revisarlo|no parece del todo|再确认|确认一下|ご確認/i;
@@ -149,9 +173,18 @@ export function visitorGoal(history: { role: string; content: string }[]): strin
     if (t.role === "user") { seen++; continue; }
     if (seen < 2 || !ASKS.understand.test(t.content)) continue;
     const answer = history.slice(i + 1).find((x) => x.role === "user")?.content.trim();
-    if (answer && !isShortAnswer(answer) && !QUESTION.test(answer)) return answer;
+    // Never a phone number, a name or an acknowledgement: a visitor who answered
+    // "how is it affecting you?" with their number had it saved as their goal
+    // (2026-12-29). Their words about it, or nothing.
+    if (answer && !isShortAnswer(answer) && !QUESTION.test(answer) && !hasNumber(answer) && !isAcknowledgement(answer) && !isNameAnswer(history, answer)) return answer;
   }
   return null;
+}
+
+/** The answer is the visitor's name (their reply to a name ask), not something about their situation. */
+function isNameAnswer(history: { role: string; content: string }[], answer: string): boolean {
+  const name = knownName(history as Turn[], null);
+  return !!name && answer.trim().toLowerCase() === name.trim().toLowerCase();
 }
 
 /**
@@ -183,7 +216,7 @@ export function collectedItems(history: Turn[], known: LeadKnown): LeadItem[] {
   const timingAnswered = history.some((t, i) => {
     if (t.role !== "assistant" || !ASKS.timing.test(t.content)) return false;
     const answer = history.slice(i + 1).find((x) => x.role === "user")?.content ?? "";
-    return !!answer && !isAcknowledgement(answer) && !QUESTION.test(answer);
+    return !!answer && isTimingAnswer(answer);
   });
   if (timingAnswered) out.push("timing");
   if (known.photoSent) out.push("photo");
@@ -207,7 +240,7 @@ export function collectedLines(items: LeadItem[]): string[] {
 /** The items this reply asks for again although they were given: a question sentence naming one. */
 export function reasked(reply: string, items: LeadItem[]): LeadItem[] {
   const questions = withoutOwnLines(reply).match(/[^.!?。！？؟]*[?？؟]/g) ?? [];
-  return items.filter((item) => questions.some((q) => ASKS[item].test(q) && !(item === "contact" && NUMBER_CHECK.test(q))));
+  return items.filter((item) => questions.some((q) => questionAsks(item, q) && !(item === "contact" && NUMBER_CHECK.test(q))));
 }
 
 /**
@@ -223,7 +256,7 @@ export function withoutReaskedItems(reply: string, collected: LeadItem[]): strin
   const items = (["timing", "understand"] as LeadItem[]).filter((i) => collected.includes(i));
   if (items.length === 0) return reply;
   const kept = reply
-    .replace(/[^.!?。！？؟\n]*[?？؟]/g, (q) => (items.some((i) => ASKS[i].test(q)) ? "" : q))
+    .replace(/[^.!?。！？؟\n]*[?？؟]/g, (q) => (items.some((i) => questionAsks(i, q)) ? "" : q))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -345,6 +378,43 @@ const ACKNOWLEDGEMENTS = new Set([
 export function isAcknowledgement(message: string): boolean {
   const m = message.trim().toLowerCase().replace(/[.!,'’؟?？。！、~]+/g, "").replace(/(.)\1{2,}/g, "$1$1");
   return ACKNOWLEDGEMENTS.has(m) || /^o+k+a*y*$/.test(m);
+}
+
+/**
+ * A bare "no" and the ways of not knowing, in the seven languages: "no",
+ * "no idea", "I don't know", "still don't know", "not sure", "not decided",
+ * "flexible", "ASAP", "whenever". To a question about WHEN, each of these
+ * IS the answer. "no" is in ACKNOWLEDGEMENTS (it is an acknowledgement
+ * everywhere else), which is how it was not counted as one here: prof-clinic,
+ * 2026-12-28 (Saleh), asked three times in a row after "No", "No", "Still
+ * in dont know"; the same fault as Hmido ("Didn't decide yet", 2026-12-26)
+ * and Sam ("ASAP", 2026-12-27).
+ */
+const BARE_NO = new Set(["no", "nope", "nah", "لا", "لأ", "нет", "не", "hayır", "hayir", "yok", "no.", "没有", "不", "没", "いいえ", "ない"]);
+const TIMING_UNKNOWN = new RegExp(
+  [
+    "\\b(i )?(still )?(don'?t|dont|do not|doesn'?t|didn'?t) (really |yet )?(know|decide|have)\\b",
+    "\\bno (idea|clue|rush|plans?|dates?|preference)\\b",
+    "\\b(not|un)(sure|decided|certain|known|planned)\\b|\\bnot (sure|decided|certain|yet|known|planned)\\b|\\bhaven'?t (decided|planned|thought|picked|chosen)\\b|\\bhave not (decided|planned)\\b",
+    "\\b(flexible|whenever|any ?time|anything works|open to|up to you|depends|as soon as|asap|right away|immediately|soonest|earliest)\\b",
+    "لا (أعرف|اعرف|أدري|ادري|أعلم|اعلم|فكرة)|مش (عارف|متأكد)|غير (متأكد|محدد)|لم (أقرر|اقرر|أحدد|احدد)|(أي|اي) (وقت|موعد)|مرن|في أقرب وقت|بأسرع وقت|فوراً|فورا|حسب",
+    "не знаю|не уверен|не решил|не определил|пока нет|гибк|когда угодно|в любое время|как можно скорее|поскорее|срочно|без разницы|как получится",
+    "bilmiyorum|bilmem|emin değilim|karar vermedim|henüz|esnek|fark etmez|farketmez|en kısa|bir an önce|ne zaman olursa|her zaman",
+    "no (lo )?s[eé]\\b|no estoy segur|no he decidido|no tengo (idea|fecha|claro)|a[uú]n no|todav[ií]a no|flexible|lo antes posible|cuanto antes|cuando sea|cualquier (momento|fecha)|me da igual|indiferente",
+    "不知道|不确定|不清楚|还没(有)?(决定|定|想好)|没想好|没有(具体)?(日期|计划)|灵活|随时|任何时候|尽快|越快越好|都可以|看情况",
+    "わからない|分かりません|分からない|未定|決めていない|決まっていない|いつでも|できるだけ早く|なるべく早く|柔軟|まだ",
+  ].join("|"),
+  "iu"
+);
+
+/** The message answers a question about timing: not a question back, and not a bare "yes"/"ok"/"thanks". */
+export function isTimingAnswer(message: string): boolean {
+  const m = message.trim();
+  if (!m || QUESTION.test(m)) return false;
+  const bare = m.toLowerCase().replace(/[.!,'’؟?？。！、~]+/g, "").trim();
+  if (BARE_NO.has(bare)) return true;
+  if (TIMING_UNKNOWN.test(m)) return true;
+  return !isAcknowledgement(m);
 }
 
 type Turn = { role: string; content: string };
@@ -486,7 +556,7 @@ export function nextLeadStep(input: {
       case "understand": return understandAsked || sharedSituation(history) !== null;
       case "contact": return numberRefused(history) || (contactGiven && (!numberInvalid || checkAsked));
       case "photo": return known.photoSent || askedCount("photo") >= 1; // asked once is enough
-      case "timing": return answersTo("timing").some((m) => !isAcknowledgement(m) && !QUESTION.test(m));
+      case "timing": return answersTo("timing").some((m) => isTimingAnswer(m));
     }
   };
 
@@ -569,7 +639,7 @@ export function leadStepLines(step: NonNullable<LeadStep>, photoAsk?: string): s
     contact:
       "ask for the best number to reach them, in full international form with the country code, and say why in passing: we may contact them from abroad.",
     photo: photoAsk && photoAsk !== NEUTRAL_PHOTO_ASK
-      ? `ask whether they can share this, in the owner's own words (say it in the visitor's language, keeping its meaning): "${photoAsk}". Say that a photo is fine. This is asked once only.`
+      ? `ask whether they can share this, in the owner's own words (say it in the visitor's language, keeping its meaning): "${photoAsk}".${ASKS.photo.test(photoAsk) ? "" : " Say that a photo is fine."} This is asked once only.`
       : "ask whether they can share a photo or a document about their case, so that we can give them an accurate answer. This is asked once only.",
   };
   return [
@@ -1084,6 +1154,36 @@ export function photoAskedIn(reply: string): boolean {
   return sentences.some((x) => ASKS.photo.test(x) && !SEEN_CAVEAT.test(x));
 }
 
+/** A sentence that says a photo is enough: "A photo is fine.", in the seven languages. */
+const PHOTO_FINE = new RegExp(
+  [
+    "\\b(photos?|pictures?|images?|snapshots?)\\b[^.!?\\n]{0,40}\\b(is|are)\\b[^.!?\\n]{0,20}\\b(fine|enough|ok|okay|sufficient)\\b",
+    "(تكفي|يكفي|تكفينا|تكفيني) (صورة|صور|الصور)|(صورة|صور) (واحدة )?(تكفي|كافية|كافيه)",
+    "достаточно (одного |пары )?(фото|снимка)|(фото|снимка?) (подойд|достаточно)",
+    "foto[gğ]raf\\w* (yeterli|yeterlidir|olur|kâfi)",
+    "(una |un par de )?fotos? (basta|bastan|es suficiente|son suficientes)|basta con (una |un par de )?fotos?",
+    "(一张|几张)?照片(即可|就可以|就行|就够了|也可以)",
+    "写真(で|だけで)(も)?(構いません|大丈夫|十分|結構)",
+  ].join("|"),
+  "iu"
+);
+
+/**
+ * The reply without a sentence saying "a photo is fine" when it already
+ * asks for photos by name: "Could you share photos of your teeth, or a
+ * recent X-ray? A photo is fine." (Sam 2026-12-27, Hmido 2026-12-26). The
+ * owner's own words already name them. A reply that is only that sentence,
+ * or that asks for no photo, is kept as it is.
+ */
+export function withoutPhotoFine(reply: string): string {
+  const sentences = reply.match(/[^.!?。！？؟\n]+[.!?。！？؟]*[ \t]*/g) ?? [];
+  const asksByName = sentences.some((x) => /[?？؟]/.test(x) && ASKS.photo.test(x) && !PHOTO_FINE.test(x));
+  if (!asksByName) return reply;
+  const kept = sentences.filter((x) => !(PHOTO_FINE.test(x) && !/[?？؟]/.test(x) && x.trim().length <= 140));
+  if (kept.length === sentences.length || kept.length === 0) return reply;
+  return kept.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /**
  * The reply without our own WhatsApp line. "You can send the photo to us
  * on WhatsApp" names the photo; read as asking for one again, it was added
@@ -1179,7 +1279,20 @@ export function languageFor(reply: string, visitorMessages: string[], chatLangua
  * 2026-12-23).
  */
 export function asksItem(item: LeadItem, text: string): boolean {
-  return item === "photo" ? photoAskedIn(text) : ASKS[item].test(text);
+  if (item === "photo") return photoAskedIn(text);
+  if (item === "timing") return ASKS.timing.test(text) || questionSentences(text).some((q) => questionAsks("timing", q));
+  return ASKS[item].test(text);
+}
+
+/** The question sentences of a text, in any script. */
+function questionSentences(text: string): string[] {
+  return withoutOwnLines(text).match(/[^.!?。！？؟\n]*[?？؟]/g) ?? [];
+}
+
+/** One question sentence asks for the item. Timing is judged by the broader test too. */
+function questionAsks(item: LeadItem, question: string): boolean {
+  // "How many months should you stay?" is a duration, not when they come.
+  return ASKS[item].test(question) || (item === "timing" && (TIMING_QUESTION.test(question) || TIMING_QUESTION_EN.test(question)) && !/\bhow (many|long|much)\b/i.test(question));
 }
 
 /** Does this reply ask for the item (the contact with its international form)? */

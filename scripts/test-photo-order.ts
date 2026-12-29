@@ -234,7 +234,7 @@ console.log("Route");
 const route = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
 const state = readFileSync(join(__dirname, "../lib/conversation-state.ts"), "utf8");
 check("the check runs after the team check, before the price and lead steps", route.indexOf("shapePhotoAsk(teamChecked.reply") > route.indexOf("withoutTeamMentions(statements.reply") && route.indexOf("shapePhotoAsk(teamChecked.reply") < route.indexOf("ensurePriceStep(shaped"));
-check("an early ask removed makes the contact the step (when the turn had none, or the photo)", /photoShaped\?\.needContact && \(leadStep === null \|\| leadStep\.item === "photo"\)/.test(route) && /ensureLeadStep\(priced\.reply, effectiveStep/.test(route));
+check("an early ask removed makes the contact the step (when the turn had none, or the photo)", /photoShaped\?\.needContact && \(leadStep === null \|\| leadStep\.item === "photo"\)/.test(route) && /ensureLeadStep\(quoted\.reply, effectiveStep/.test(route));
 check("recorded on the turn", /photoAskShaped: \{ dropped: photoShaped\.dropped, replaced: photoShaped\.replaced \}/.test(route));
 check("the state block carries the hold", /photoHoldLines\(contactOpen\(/.test(state));
 

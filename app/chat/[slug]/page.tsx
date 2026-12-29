@@ -6,6 +6,7 @@ import { resolveTenantBySlug, TenantStoreUnavailable, type ResolvedTenant } from
 import { supabaseServer } from "@/lib/supabase-server";
 import { ChatClient } from "@/components/chat/ChatClient";
 import { buildChatIntro } from "@/lib/chat-intro";
+import { fallbackLanguage } from "@/lib/safe-fallback";
 import { settingsForVisitor } from "@/lib/greeting-language";
 import { isRtlText, storedGreetingFor } from "@/lib/chat-intro-i18n";
 import { unstable_noStore as noStore } from "next/cache";
@@ -268,6 +269,7 @@ export default async function ChatPage({ params }: { params: { slug: string } })
         greeting={intro.greeting}
         greetingTitle={intro.title}
         greetingSub={intro.sub}
+        uiLanguage={fallbackLanguage([intro.greeting], settings.chat_language) ?? "en"}
         starterChips={intro.chips}
       />
     </div>

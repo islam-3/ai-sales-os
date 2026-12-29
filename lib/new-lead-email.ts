@@ -15,6 +15,7 @@
 // No model call. The template names no industry. The effects (database,
 // mail API) are passed in, so the rules are tested without either.
 
+import { goalAndSituation, NOT_STATED } from "./lead-goal";
 import { numberLooksInvalid, whatsappLink } from "./phone-number";
 import { newLeadEmailOn, type NotificationSettings } from "./notification-settings";
 
@@ -46,7 +47,7 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
   const name = lead.name?.trim() || "Unknown";
   const number = lead.contact_info?.trim() || "";
   const invalid = numberLooksInvalid(number);
-  const goal = text(data.visitor_goal) || text(data.main_concern);
+  const { goal, situation } = goalAndSituation(data, { name: lead.name, contact: lead.contact_info });
   const timing = text(data.timeline);
   const attachments = data.attachments;
   const photo = Array.isArray(attachments) && attachments.length > 0;
@@ -59,7 +60,8 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
   const rows: [string, string][] = [
     ["Name", name],
     ["Number", number ? `${number}${invalid ? " (looks invalid, check it with the visitor)" : ""}` : "none"],
-    ["Goal", goal || "not stated"],
+    ["Goal", goal ?? NOT_STATED],
+    ["Situation", situation ?? NOT_STATED],
     ["Timing", timing || "not stated"],
     ["Photo sent", photo ? "yes" : "not yet"],
     ["Score", score === null ? "none" : String(score)],

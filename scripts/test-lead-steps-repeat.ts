@@ -99,7 +99,7 @@ check("Chinese: a different question is kept", drop("您想了解哪项治疗的
 
 // ── Wiring ──────────────────────────────────────────────────────────
 const route = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
-check("the route drops it from the shaped reply, before the price and lead steps", route.indexOf("withoutRepeatedQuestion(closedAsks") > 0 && route.indexOf("withoutRepeatedQuestion(closedAsks") < route.indexOf("ensurePriceStep(shaped") && route.indexOf("ensurePriceStep(shaped") < route.indexOf("ensureLeadStep(priced.reply") && route.indexOf("ensureLeadStep(priced.reply") < route.indexOf("ensureLeads(beforeLeads"));
+check("the route drops it from the shaped reply, before the price and lead steps", route.indexOf("withoutRepeatedQuestion(closedAsks") > 0 && route.indexOf("withoutRepeatedQuestion(closedAsks") < route.indexOf("ensurePriceStep(shaped") && route.indexOf("ensurePriceStep(shaped") < route.indexOf("ensureLeadStep(quoted.reply") && route.indexOf("ensureLeadStep(quoted.reply") < route.indexOf("ensureLeads(beforeLeads"));
 check("it is given the conversation and the step", /withoutRepeatedQuestion\(closedAsks, turnsWithLatest, leadStep\)/.test(route));
 check("the turn meta records what was dropped", /repeatedQuestionDropped: repeats\.dropped/.test(route));
 

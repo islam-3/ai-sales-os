@@ -20,6 +20,8 @@ export type Plan = {
   conversationLimit: number;
   /** Monthly price in USD. Null for the trial, which is never sold. */
   priceUsd: number | null;
+  /** Annual price in USD: ten months for twelve ("2 months free"). Null for the trial. */
+  annualPriceUsd: number | null;
   description: string;
   /** Shown on the billing page. Order matters; kept short on purpose. */
   features: string[];
@@ -33,6 +35,9 @@ export type Plan = {
   purchasable: boolean;
 };
 
+/** What the annual price saves, in months of the monthly price: 12 x monthly - annual = 2 x monthly. */
+export const ANNUAL_MONTHS_FREE = 2;
+
 /** A new tenant starts here: 100 conversations, 7 days. */
 export const TRIAL_CONVERSATION_LIMIT = 100;
 export const TRIAL_DURATION_DAYS = 7;
@@ -43,6 +48,7 @@ export const PLANS: Record<PlanId, Plan> = {
     name: "Free trial",
     conversationLimit: TRIAL_CONVERSATION_LIMIT,
     priceUsd: null,
+    annualPriceUsd: null,
     description: `${TRIAL_CONVERSATION_LIMIT} conversations over ${TRIAL_DURATION_DAYS} days, so you can see real leads before paying.`,
     features: [
       `${TRIAL_CONVERSATION_LIMIT} conversations`,
@@ -56,7 +62,8 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "starter",
     name: "Starter",
     conversationLimit: 1500,
-    priceUsd: 49,
+    priceUsd: 199,
+    annualPriceUsd: 1990,
     description: "For a single location getting started with online leads.",
     features: ["1,500 conversations / month", "Unlimited team logins", "Email support"],
     paddlePriceId: process.env.NEXT_PUBLIC_PADDLE_PRICE_STARTER ?? null,
@@ -66,7 +73,8 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "growth",
     name: "Growth",
     conversationLimit: 3000,
-    priceUsd: 99,
+    priceUsd: 349,
+    annualPriceUsd: 3490,
     description: "For a busy practice running ads and handling steady enquiry volume.",
     features: ["3,000 conversations / month", "Unlimited team logins", "Priority support"],
     paddlePriceId: process.env.NEXT_PUBLIC_PADDLE_PRICE_GROWTH ?? null,
@@ -76,7 +84,8 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "pro",
     name: "Pro",
     conversationLimit: 6000,
-    priceUsd: 179,
+    priceUsd: 599,
+    annualPriceUsd: 5990,
     description: "For multi-location businesses or high-volume campaigns.",
     features: ["6,000 conversations / month", "Unlimited team logins", "Priority support"],
     paddlePriceId: process.env.NEXT_PUBLIC_PADDLE_PRICE_PRO ?? null,

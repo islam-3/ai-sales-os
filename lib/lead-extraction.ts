@@ -215,6 +215,18 @@ export function toOpenAIExtractionInput(request: OpenAIExtractionRequest): { rol
 }
 
 /**
+ * The prompt cache key of an extraction: per tenant, never per session.
+ *
+ * The request is the same static instructions first and one message per
+ * turn after them (toOpenAIExtractionInput), so every conversation of a
+ * tenant shares the instructions (and the greeting turn) as a prefix. The
+ * key used to be the session id: each new conversation wrote that prefix
+ * again at 1.25x instead of reading the tenant's at 0.05x. The reply keys
+ * on the tenant and the answer-gap judge on `answer-gap-<tenant>`.
+ */
+export const extractionCacheKey = (tenantId: string): string => `lead-extraction-${tenantId}`;
+
+/**
  * One extraction call on OpenAI. Never throws.
  *
  * Returns our own token columns rather than OpenAI's usage object, so the

@@ -157,7 +157,7 @@ CARRY THESE THROUGH UNCHANGED, inside otherwise-${language} text: every figure w
 Everything else is written in ${language}, and that includes a duration or amount the customer wrote out in WORDS: "خمس سنوات" or "пять лет" is written as the ${language} words for five years, never left in the customer's script. Keep it in words, not digits: the customer gave no digits.
 
 - "contact_info" is whatever they gave to be reached — a phone number, WhatsApp number, or email, whichever applies.
-- "main_concern" is what they need or want help with — the reason they got in touch.
+- "main_concern" is the GOAL: the service, product or aim they asked for, in a few words ("Restore missing teeth", "Hair transplant", "A larger office"). Not how it affects them, not a question they asked, not their name or number: how it affects them, and what they asked about the price, go in "notes".
 - "priority" is what they said matters most to them, e.g. "quality and price" or "speed".
 - "duration_of_issue" is how long they've had the need or problem, e.g. "a few months", "for years". Null if it doesn't apply to this kind of business.
 - "timeline" is when they're looking to move forward, e.g. "soon", "still exploring".

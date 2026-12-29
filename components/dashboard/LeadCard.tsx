@@ -4,7 +4,23 @@ import { Card, CardContent } from "@/components/ui/card";
 import { StatusDropdown } from "./StatusDropdown";
 import { QualificationDetails } from "./QualificationDetails";
 import { LeadProfile, formatDate, getScoreTier, SCORE_TIER_CLASSES, shownScore, type ShownScore } from "@/lib/dashboard";
+import { goalAndSituation, NOT_STATED } from "@/lib/lead-goal";
 import { needsCountryCode, numberLooksInvalid, whatsappLink } from "@/lib/phone-number";
+
+function GoalAndSituation({ lead }: { lead: LeadProfile }) {
+  const { goal, situation } = goalAndSituation(lead.qualification_data, { name: lead.name, contact: lead.contact_info });
+  const rows: [string, string | null][] = [["Goal", goal], ["Situation", situation]];
+  return (
+    <dl className="mt-4 space-y-1.5 text-sm">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex gap-3">
+          <dt className="w-20 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground pt-0.5">{label}</dt>
+          <dd className={value ? "min-w-0 text-foreground" : "min-w-0 italic text-muted-foreground"}>{value ?? NOT_STATED}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 function ScoreBadge({ shown }: { shown: ShownScore }) {
   const { score, capped, modelScore } = shown;
@@ -87,6 +103,10 @@ export function LeadCard({ lead, expanded = false }: { lead: LeadProfile; expand
 
           <ScoreBadge shown={shownScore(lead)} />
         </div>
+
+        {/* Two lines: what they want, and what it is like for them. Never a
+            number, a name or an "ok" (lib/lead-goal.ts). */}
+        <GoalAndSituation lead={lead} />
 
         {lead.ai_summary && (
           <p className="mt-4 rounded-lg border bg-muted/40 px-3.5 py-3 text-sm leading-relaxed text-foreground/80">

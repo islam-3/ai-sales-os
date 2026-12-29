@@ -131,7 +131,7 @@ check("a reply with a question is left alone", ensureHesitationDoor("Of course. 
 console.log("\nthe route");
 const route = readFileSync(join(__dirname, "../app/api/chat/route.ts"), "utf8");
 const at = (needle: string) => route.indexOf(needle);
-check("closed asks are removed before the repeat and lead steps", at("withoutContactAsks(r)") > 0 && at("withoutContactAsks(r)") < at("ensureLeadStep(priced.reply") && at("withoutPhotoMentions(r)") < at("ensureLeadStep(priced.reply"));
+check("closed asks are removed before the repeat and lead steps", at("withoutContactAsks(r)") > 0 && at("withoutContactAsks(r)") < at("ensureLeadStep(quoted.reply") && at("withoutPhotoMentions(r)") < at("ensureLeadStep(quoted.reply"));
 check("our lines come after: reach-us after the photo line, the door after the leads, once-WhatsApp last", at("ensureWhatsapp(") < at("ensureReachUs(") && at("ensureLeads(beforeLeads") < at("ensureHesitationDoor(") && at("ensureHesitationDoor(") < at("onceWhatsapp("));
 check("the first reply and a price answer do not ask for the number", /refusedNumber \|\| firstReply \|\| priceFirst/.test(route));
 check("a price answer asks the name through the lead step when the need is known", /priceFirst && "follow" in priceStep && priceStep.follow === "name"/.test(route));
