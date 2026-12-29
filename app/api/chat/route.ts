@@ -71,6 +71,7 @@ import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { extractionCacheKey } from "@/lib/lead-extraction";
 import { degradedDatabaseTurn, degradedModelTurn, type DegradedTurnRow } from "@/lib/degraded-turn";
+import { parseLeadSource, type LeadSource } from "@/lib/lead-source";
 import { notifyNewLead, resendSender } from "@/lib/new-lead-email";
 import { ensureQuoteSent } from "@/lib/quote-sent";
 import type { TenantSettings } from "@/lib/tenant-settings";
@@ -350,10 +351,12 @@ async function upsertLeadProfile(
 ) {
   const existing = await getLeadProfile(sessionId, tenantId);
 
-  const mergedQualificationData = {
+  const mergedQualificationData: Record<string, unknown> = {
     ...(existing?.qualification_data ?? {}),
     ...(updates.qualification_data ?? {}),
   };
+  // The source is the FIRST one given: a later request never replaces it.
+  if (existing?.qualification_data?.source) mergedQualificationData.source = existing.qualification_data.source;
 
   const row: Record<string, unknown> = {
     tenant_id: tenantId,
@@ -384,11 +387,11 @@ async function upsertLeadProfile(
 async function notifyOwnerOfNewLead(
   sessionId: string,
   tenantId: string,
-  notify: { automated: boolean; settings: TenantSettings; businessName: string }
+  notify: { automated: boolean; settings: TenantSettings; businessName: string; source?: LeadSource }
 ) {
   const { data: row, error } = await supabaseServer
     .from("lead_profile")
-    .select("id, session_id, name, contact_info, qualification_score, qualification_data, owner_notified_at")
+    .select("id, session_id, name, contact_info, qualification_score, qualification_data, owner_notified_at, created_at")
     .eq("tenant_id", tenantId)
     .eq("session_id", sessionId)
     .maybeSingle();
@@ -459,7 +462,7 @@ async function extractAndSaveLead(
   /** The OpenAI model to extract with: OPENAI_STACK.extraction, or a test tenant's experiment. */
   model: string,
   /** What the new-lead email needs (lib/new-lead-email.ts). */
-  notify: { automated: boolean; settings: TenantSettings; businessName: string }
+  notify: { automated: boolean; settings: TenantSettings; businessName: string; source?: LeadSource }
 ) {
   try {
     // The transcript handed in here is the visitor's words as they typed
@@ -592,6 +595,8 @@ async function extractAndSaveLead(
     // they shared unprompted.
     const goal = visitorGoal(turns);
     if (goal) qualificationUpdates.visitor_goal = goal;
+    // Where the visit came from, once (upsertLeadProfile keeps the first one stored).
+    if (notify.source) qualificationUpdates.source = notify.source;
 
     // A valid integer 0-100, clamped and rounded — anything else (wrong
     // type, out of range, missing) is treated as "no score this pass"
@@ -721,7 +726,7 @@ async function degradedReply(body: Record<string, unknown>): Promise<string> {
 }
 
 async function handleChat(body: Record<string, unknown>) {
-  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill, automated } =
+  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill, automated, source } =
     body as {
       message?: unknown;
       photoPath?: unknown;
@@ -740,6 +745,8 @@ async function handleChat(body: Record<string, unknown>) {
       fallbackDrill?: unknown;
       /** Set by every script's chat client. Believed only on a test tenant: no new-lead email. */
       automated?: unknown;
+      /** Where the visit came from (lib/lead-source.ts): utm parameters, click ids, referrer host. Stored once. */
+      source?: unknown;
     };
 
   if (typeof slug !== "string" || slug.trim().length === 0) {
@@ -1398,6 +1405,8 @@ async function handleChat(body: Record<string, unknown>) {
       ...(teamAllowed.handoff ? { teamHandoffAllowed: true } : {}),
       ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
+      // Where the visit came from, on the first turn of the conversation.
+      ...(parseLeadSource(source) && !(history ?? []).some((row) => row.role === "user") ? { source: parseLeadSource(source) } : {}),
       businessFacts: businessFacts.length,
       replyModel: experimentModel,
       replyAttempts: replyAttempts.length,
@@ -1530,6 +1539,7 @@ async function handleChat(body: Record<string, unknown>) {
         automated: isAutomatedRun(automated, tenant.settings),
         settings: tenant.settings,
         businessName: tenant.businessName,
+        source: parseLeadSource(source),
       }
     ),
     "extractAndSaveLead"

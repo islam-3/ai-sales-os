@@ -1,3 +1,4 @@
+import { parseMetaPixelId } from "./meta-pixel";
 import type {
   ChatIntroKey,
   ChatIntroStrings,
@@ -102,6 +103,11 @@ export type TenantSettings = {
    * Per tenant, no migration (2026-12-24).
    */
   notifications?: NotificationSettings;
+  /**
+   * The Meta Pixel ID, digits only. Optional: absent means the chat page
+   * loads no pixel at all (lib/meta-pixel.ts). Added 2026-12-29.
+   */
+  meta_pixel_id?: string;
   /**
    * Marks a tenant as existing only for automated runs. Set by
    * scripts/create-test-tenant.ts and by nothing else — a real business
@@ -372,6 +378,9 @@ export function parseTenantSettings(raw: unknown): TenantSettings {
 
   const notifications = parseNotificationSettings(root.notifications);
   if (notifications) parsed.notifications = notifications;
+
+  const metaPixelId = parseMetaPixelId(root.meta_pixel_id);
+  if (metaPixelId) parsed.meta_pixel_id = metaPixelId;
 
   const photoRequests = parsePhotoRequests(root.photo_requests);
   if (photoRequests) parsed.photo_requests = photoRequests;

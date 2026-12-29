@@ -44,6 +44,8 @@ export type QualificationData = {
   travel_country?: string;
   notes?: string;
   attachments?: string[];
+  /** Where the visit came from (lib/lead-source.ts). Validated again where it is read. */
+  source?: Record<string, string>;
 };
 
 export type LeadProfile = {

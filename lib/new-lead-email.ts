@@ -15,6 +15,7 @@
 // No model call. The template names no industry. The effects (database,
 // mail API) are passed in, so the rules are tested without either.
 
+import { describeSource, sourceOfLead } from "./lead-source";
 import { goalAndSituation, NOT_STATED } from "./lead-goal";
 import { numberLooksInvalid, whatsappLink } from "./phone-number";
 import { newLeadEmailOn, type NotificationSettings } from "./notification-settings";
@@ -26,6 +27,8 @@ export type LeadForEmail = {
   contact_info: string | null;
   qualification_score: number | null;
   qualification_data: Record<string, unknown> | null;
+  /** When the lead was created: the month shown in the Source line. */
+  created_at?: string | null;
 };
 
 /** The score as the lead card shows it: capped while the number looks invalid. */
@@ -62,6 +65,7 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
     ["Number", number ? `${number}${invalid ? " (looks invalid, check it with the visitor)" : ""}` : "none"],
     ["Goal", goal ?? NOT_STATED],
     ["Situation", situation ?? NOT_STATED],
+    ["Source", describeSource(sourceOfLead(data), lead.created_at ?? new Date())],
     ["Timing", timing || "not stated"],
     ["Photo sent", photo ? "yes" : "not yet"],
     ["Score", score === null ? "none" : String(score)],

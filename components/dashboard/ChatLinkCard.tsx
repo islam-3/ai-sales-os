@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { widgetSnippet } from "@/lib/widget-snippet";
 import { markChatLinkCopied } from "@/app/dashboard/onboarding-actions";
 
 // Shows the business's own public chat link (built from the current
@@ -20,11 +21,15 @@ export function ChatLinkCard({
   const router = useRouter();
   const [url, setUrl] = useState(`/chat/${slug}`);
   const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("https://www.getnaroxe.com");
+  const [snippetCopied, setSnippetCopied] = useState(false);
+  const snippet = widgetSnippet(origin, slug);
 
   // window isn't available during server rendering, so the origin is
   // filled in once mounted in the browser.
   useEffect(() => {
     setUrl(`${window.location.origin}/chat/${slug}`);
+    setOrigin(window.location.origin);
   }, [slug]);
 
   // Ticks the "copy your chat link" checklist step. Failing to record it
@@ -55,10 +60,21 @@ export function ChatLinkCard({
     void recordFirstUse();
   }
 
+  async function handleCopySnippet() {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setSnippetCopied(true);
+      setTimeout(() => setSnippetCopied(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy the website snippet:", err);
+    }
+  }
+
   return (
+    <div className="mb-6 flex flex-col gap-3">
     <div
       id="chat-link"
-      className="mb-6 flex items-center justify-between gap-4 rounded-xl border bg-card p-4 shadow-sm"
+      className="flex items-center justify-between gap-4 rounded-xl border bg-card p-4 shadow-sm"
     >
       <div className="min-w-0">
         <p className="text-xs font-medium text-muted-foreground">Your chat link</p>
@@ -77,6 +93,23 @@ export function ChatLinkCard({
           {copied ? "Copied" : "Copy link"}
         </Button>
       </div>
+    </div>
+    <div id="website-chat-button" className="rounded-xl border bg-card p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-muted-foreground">Chat button for your website</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Paste this just before the closing &lt;/body&gt; tag of your site. It adds a chat button in your brand colour;
+            UTM parameters on your pages are passed to the chat, so leads keep their source.
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={handleCopySnippet}>
+          {snippetCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          {snippetCopied ? "Copied" : "Copy snippet"}
+        </Button>
+      </div>
+      <pre className="mt-3 overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs"><code>{snippet}</code></pre>
+    </div>
     </div>
   );
 }
