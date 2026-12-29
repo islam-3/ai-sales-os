@@ -33,7 +33,7 @@
 // Pure. Tested in scripts/test-lead-steps.ts.
 
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
-import { NEUTRAL_PHOTO_ASK } from "./photo-request";
+import { askIn, NEUTRAL_PHOTO_ASK, type AskTranslations } from "./photo-request";
 import { detectScript } from "./visitor-language";
 import { hasValidPhone, normaliseDigits, withoutPhotoMarker } from "./phone-number";
 import { splitSentences } from "./punctuation";
@@ -670,9 +670,11 @@ const PHOTO_FRAMES: Record<FallbackLanguage, { frame: (ask: string) => string; f
 };
 
 /** The fixed photo sentence. `ask` is the owner's text, used exactly; without it, the neutral default in this language. */
-export function photoSentence(language: FallbackLanguage, ask?: string): string {
+export function photoSentence(language: FallbackLanguage, ask?: string, translations?: AskTranslations): string {
   const f = PHOTO_FRAMES[language];
-  const given = ask && ask !== NEUTRAL_PHOTO_ASK ? ask.trim() : "";
+  // The owner's words in the visitor's language, when they were translated at save time.
+  const inLanguage = ask ? askIn(ask, translations, language) : undefined;
+  const given = inLanguage ?? (ask && ask !== NEUTRAL_PHOTO_ASK ? ask.trim() : "");
   const what = given ? (ASKS.photo.test(given) ? given : `${given} ${f.fine}`) : f.neutral;
   return f.frame(what);
 }
@@ -1328,7 +1330,7 @@ function checkOnly(reply: string): string | null {
 export function ensureLeadStep(
   reply: string,
   step: LeadStep,
-  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReply?: string; photoAsk?: string }
+  context: { visitorMessages: string[]; chatLanguage?: string | null; previousReply?: string; photoAsk?: string; photoAskT?: AskTranslations }
 ): { reply: string; outcome: LeadStepOutcome } {
   if (!step) return { reply, outcome: "not_needed" };
   const latest = context.visitorMessages[context.visitorMessages.length - 1] ?? "";
@@ -1355,7 +1357,7 @@ export function ensureLeadStep(
   }
   const language = languageFor(reply, context.visitorMessages, context.chatLanguage);
   if (!language) return { reply, outcome: "skipped_no_language" };
-  const sentence = step.item === "photo" ? photoSentence(language, context.photoAsk) : LEAD_STEP_SENTENCES[language][step.item];
+  const sentence = step.item === "photo" ? photoSentence(language, context.photoAsk, context.photoAskT) : LEAD_STEP_SENTENCES[language][step.item];
   if (step.item === "wind_down") {
     // Never the same line twice in a row, the fixed one included.
     const line = sameWords(sentence, context.previousReply ?? "") ? WIND_DOWN_ALTERNATE[language] : sentence;

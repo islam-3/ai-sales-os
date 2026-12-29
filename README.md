@@ -385,6 +385,18 @@ than one at a time against a moving one; and two model calls leave the
 post-response path, so capture becomes a single INSERT that cannot be
 killed mid-judge.
 
+### Owner-initiated: photo request translation (2026-12-29)
+
+When the owner saves the Business page and a photo request text is new or
+edited, one `gpt-6-luna` call translates every new or edited photo request
+row (and the default) into the seven languages the fixed photo sentence
+exists in (en, ar, ru, tr, es, zh, ja). Cost **per save**: about 300 input
+and 400 output tokens per text, so roughly **$0.0003 per text, $0.001 for a
+full list of 12 rows**; a save that changed no photo request makes no call.
+It adds **nothing per conversation**: the reply picks the stored version for
+the visitor's language with no model call. Metered as
+`photo_request_translation`.
+
 ### The rule
 
 **Every model call in the product calls `recordUsage`.** A call missing

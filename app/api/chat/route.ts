@@ -67,6 +67,7 @@ import { classifyModelError } from "@/lib/model-errors";
 import { captureIfUnanswered, shouldJudge } from "@/lib/capture-unanswered";
 import { withoutRepeatedStatements } from "@/lib/said-before";
 import { contactOpen, shapePhotoAsk, visitorOfferedPhoto } from "@/lib/photo-order";
+import { photoTranslationMissing } from "@/lib/photo-request-i18n";
 import { pickPhotoAsk } from "@/lib/photo-request";
 import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/team-mentions";
 import { extractionCacheKey } from "@/lib/lead-extraction";
@@ -629,7 +630,15 @@ async function extractAndSaveLead(
 
     // One email to the owner, the first time a contact is captured. Never
     // throws and never delays the chat: this already runs after the reply.
-    await notifyOwnerOfNewLead(sessionId, tenantId, notify);
+    // Handed to the host on its own (waitUntil, via keepAlive), so the
+    // instance is held open until the send has settled; a failure is logged
+    // with its reason instead of disappearing (2026-12-29: claimed, no email).
+    keepAlive(
+      notifyOwnerOfNewLead(sessionId, tenantId, notify).catch((error) => {
+        console.error("[lead-email] crashed", { sessionId, tenantId, error: String((error as Error)?.message ?? error).slice(0, 200) });
+      }),
+      "notifyOwnerOfNewLead"
+    );
   } catch (err) {
     console.error("Lead extraction failed:", err);
   }
@@ -673,6 +682,10 @@ async function recordDegradedTurn(row: DegradedTurnRow) {
  * stored history on purpose: history may be exactly what failed to load.
  * This path assumes nothing it does not have.
  */
+// The work after the reply (extraction, the lead email) runs on waitUntil and is cut off at
+// the function's limit; give it room rather than the platform default.
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -1004,11 +1017,14 @@ async function handleChat(body: Record<string, unknown>) {
   // What to ask this visitor to send, in the owner's own words: the row
   // whose service the conversation names, else the default row, else a
   // neutral sentence (lib/photo-request.ts). No model call.
-  const photoAsk = pickPhotoAsk(
+  const photoPick = pickPhotoAsk(
     tenant.settings.photo_requests,
     turnsWithLatest.filter((t) => t.role === "user").map((t) => t.content),
     turnsWithLatest.filter((t) => t.role === "assistant").map((t) => t.content)
-  ).ask;
+  );
+  const photoAsk = photoPick.ask;
+  // The same words in the other languages, made when the owner saved (lib/photo-request-i18n.ts).
+  const photoAskT = photoPick.translations;
   const priceStep = decidePriceStep({
     asksAboutPrice: signals.asks_about_price,
     hesitating,
@@ -1234,6 +1250,7 @@ async function handleChat(body: Record<string, unknown>) {
           visitorMessages: [...(history ?? []).filter((row) => row.role === "user").map((row) => row.content), userContent],
           chatLanguage: tenant.settings.chat_language,
           photoAsk,
+          photoAskT,
         });
   const shaped = photoShaped === null ? null : withoutPhotoFine(photoShaped.reply); // drops "A photo is fine." after an ask that names photos
   // An early photo ask removed on a turn with no step of its own: the
@@ -1279,12 +1296,14 @@ async function handleChat(body: Record<string, unknown>) {
           visitorMessages: visitorSoFar,
           chatLanguage: tenant.settings.chat_language,
           photoAsk,
+          photoAskT,
         });
   const led = quoted === null ? null : ensureLeadStep(quoted.reply, effectiveStep, {
     visitorMessages: visitorSoFar,
     chatLanguage: tenant.settings.chat_language,
     previousReply: [...(history ?? [])].reverse().find((row) => row.role === "assistant")?.content,
     photoAsk,
+    photoAskT,
   });
   if (led && led.outcome !== "not_needed" && led.outcome !== "model_asked") {
     console.warn("[lead] reply did not ask the lead step", { sessionId, tenantId, item: leadStep?.item, outcome: led.outcome });
@@ -1407,6 +1426,11 @@ async function handleChat(body: Record<string, unknown>) {
       // dropped from the reply first (withoutReaskedTiming), and noted.
       ...(timingKept !== singleQuestion ? { reaskDropped: true } : {}),
       ...(repeats && repeats.dropped.length ? { repeatedQuestionDropped: repeats.dropped } : {}),
+      // The owner's photo request had no stored translation for this visitor's language, so the
+      // fixed sentence carries the owner's own words (re-save the Business page to translate).
+      ...(photoTranslationMissing(reply, { source: photoPick.source, ask: photoAsk, translations: photoAskT, visitorMessages: visitorSoFar, chatLanguage: tenant.settings.chat_language })
+        ? { photoAskTranslation: "missing" }
+        : {}),
       ...(photoShaped && (photoShaped.dropped.length || photoShaped.replaced.length)
         ? { photoAskShaped: { dropped: photoShaped.dropped, replaced: photoShaped.replaced } }
         : {}),

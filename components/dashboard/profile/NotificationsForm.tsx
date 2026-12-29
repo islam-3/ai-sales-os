@@ -60,6 +60,10 @@ export function NotificationsForm({
           </SectionCardFooter>
         }
       >
+        <p className="text-xs text-muted-foreground">
+          To make sure lead emails reach your inbox, add leads@getnaroxe.com to your contacts.
+        </p>
+
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"
@@ -72,7 +76,7 @@ export function NotificationsForm({
           />
           <span className="text-sm">
             <span className="font-medium text-foreground">Email me about new leads</span>
-            <span className="block text-xs text-muted-foreground">One email per lead, with a WhatsApp button and a link to the lead.</span>
+            <span className="block text-xs text-muted-foreground">One email per lead, with a link to the lead and to WhatsApp.</span>
           </span>
         </label>
 

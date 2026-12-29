@@ -120,8 +120,8 @@ check("'height' under the dental row is still one", r25("Could you share a photo
 
 console.log("wiring and neutral wording");
 const route = read("app/api/chat/route.ts");
-check("the route picks the ask once, from the settings, with no model call", /const photoAsk = pickPhotoAsk\(\s*tenant\.settings\.photo_requests/.test(route));
-check("and hands it to the state block, the photo shaping and the lead step", /teamAllowed,\n\s+photoAsk\n\s+\);/.test(route) && /photoAsk,\n\s+\}\);\n\s+const shaped/.test(route) && /previousReply[^\n]*\n\s+photoAsk,\n\s+\}\);/.test(route));
+check("the route picks the ask once, from the settings, with no model call", /const photoPick = pickPhotoAsk\(\s*tenant\.settings\.photo_requests/.test(route));
+check("and hands it to the state block, the photo shaping and the lead step", /teamAllowed,\n\s+photoAsk\n\s+\);/.test(route) && /photoAsk,\n\s+photoAskT,\n\s+\}\);\n\s+const shaped/.test(route) && /previousReply[^\n]*\n\s+photoAsk,\n\s+photoAskT,\n\s+\}\);/.test(route));
 const ui = read("components/dashboard/business/OperationsForm.tsx");
 check("the Business page edits the list only when the answer is yes", /askForPhoto === "yes" && \(/.test(ui) && /photo_requests: photoRequestsValue\(\)/.test(ui));
 const code = (f: string) => read(f).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");

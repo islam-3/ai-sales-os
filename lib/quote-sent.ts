@@ -9,6 +9,7 @@
 // sentence when it is not there. Nothing here names a trade.
 
 import { photoAskedIn, photoSentence } from "./lead-steps";
+import type { AskTranslations } from "./photo-request";
 import type { PriceStep } from "./price-next-step";
 import { fallbackLanguage, type FallbackLanguage } from "./safe-fallback";
 
@@ -77,7 +78,7 @@ export type QuoteSentOutcome = "not_needed" | "stated" | "appended" | "skipped_n
 export function ensureQuoteSent(
   reply: string,
   step: PriceStep,
-  context: { impatient: boolean; visitorMessages: string[]; chatLanguage?: string | null; photoAsk?: string }
+  context: { impatient: boolean; visitorMessages: string[]; chatLanguage?: string | null; photoAsk?: string; photoAskT?: AskTranslations }
 ): { reply: string; outcome: QuoteSentOutcome } {
   if (step.kind !== "quote_follows" && step.kind !== "case_only") return { reply, outcome: "not_needed" };
   const language = fallbackLanguage(context.visitorMessages, context.chatLanguage);
@@ -92,7 +93,7 @@ export function ensureQuoteSent(
   }
   // The next step.
   if (step.kind === "case_only") {
-    if (!photoAskedIn(out) && !context.impatient) out = `${out}\n\n${photoSentence(language, context.photoAsk)}`;
+    if (!photoAskedIn(out) && !context.impatient) out = `${out}\n\n${photoSentence(language, context.photoAsk, context.photoAskT)}`;
   } else if (!QUESTION.test(out) && !context.impatient) {
     out = `${out}\n\n${QUOTE_NEXT_QUESTIONS[language]}`;
   }

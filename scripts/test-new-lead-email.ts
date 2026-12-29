@@ -49,7 +49,7 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     check("a corrected number does not resend", third.outcome === "skipped" && w.sent.length === 1);
     check("goes to the owner's account email by default", w.sent[0]?.to === "owner@example.com");
     check("sender is EMAIL_FROM exactly", w.sent[0]?.from === ENV.EMAIL_FROM);
-    check("subject is New lead: <name>", w.sent[0]?.subject === "New lead: Sara");
+    check("subject is New lead: <name> (<business>)", w.sent[0]?.subject === "New lead: Sara (Acme)");
   }
   {
     const w = world();
@@ -156,19 +156,32 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
   {
     const mail = buildLeadEmail(LEAD, { baseUrl: "https://app.example.com/", businessName: "Acme" });
     const all = mail.html + mail.text;
-    check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent<\/td><td[^>]*>yes/.test(mail.html));
-    check("WhatsApp button points at wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && />WhatsApp</.test(mail.html));
-    check("Open lead button points at the lead's own page, not the conversation", mail.html.includes('href="https://app.example.com/dashboard/leads/l1"') && />Open lead</.test(mail.html) && !/conversations/.test(mail.html + mail.text));
+    check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent: yes/.test(mail.text) && /Photo sent: yes/.test(mail.html));
+    check("WhatsApp is a plain link to wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && /WhatsApp: https:\/\/wa\.me\/447911123456/.test(mail.text) && /WhatsApp: <a /.test(mail.html));
+    check("Open lead is a plain link to the lead's own page, not the conversation", mail.html.includes('href="https://app.example.com/dashboard/leads/l1"') && /Open lead: https:\/\/app\.example\.com\/dashboard\/leads\/l1/.test(mail.text) && !/conversations/.test(mail.html + mail.text));
     const noPhoto = buildLeadEmail({ ...LEAD, qualification_data: {} }, { baseUrl: "https://x.co" });
-    check('no photo yet says "not yet", never "no"', /Photo sent<\/td><td[^>]*>not yet/.test(noPhoto.html) && /Photo sent: not yet/.test(noPhoto.text) && !/Photo sent<\/td><td[^>]*>no</.test(noPhoto.html));
+    check('no photo yet says "not yet", never "no"', /Photo sent: not yet/.test(noPhoto.html) && /Photo sent: not yet/.test(noPhoto.text) && !/Photo sent: no\b/.test(noPhoto.text));
     check("one short line says more may arrive, in the html and the text", mail.html.includes(LATER_NOTE) && mail.text.includes(LATER_NOTE) && LATER_NOTE === "More details may arrive after this email; open the lead for the latest.");
     const bad = buildLeadEmail({ ...LEAD, contact_info: "+1222222222222222222", qualification_score: 80 }, { baseUrl: "https://x.co" });
-    check("an invalid number is flagged, has no WhatsApp button, and the score is capped", /looks invalid/.test(bad.html) && !/wa\.me/.test(bad.html) && />40</.test(bad.html));
+    check("an invalid number is flagged, has no WhatsApp button, and the score is capped", /looks invalid/.test(bad.html) && !/wa\.me/.test(bad.html) && /Score: 40\b/.test(bad.text));
     const evil = buildLeadEmail({ ...LEAD, name: "<script>alert(1)</script>" }, { baseUrl: "https://x.co" });
     check("visitor text is escaped", !evil.html.includes("<script>") && evil.html.includes("&lt;script&gt;"));
     check("no industry words in the template", !/dental|dentist|clinic|patient|implant|medical|treatment|smile|realty|property/i.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")));
     check("a lead without a conversation still opens its own page", buildLeadEmail({ ...LEAD, session_id: null }, { baseUrl: "https://x.co" }).html.includes("/dashboard/leads/l1"));
     check("the email is still sent at once, not held for a photo", !/setTimeout|sleep|delay/.test(read("lib/new-lead-email.ts").replace(/\/\/.*$/gm, "")));
+  }
+
+  console.log("inbox placement (Primary, not Promotions)");
+  {
+    const mail = buildLeadEmail({ ...LEAD, qualification_data: { ...LEAD.qualification_data, source: { utm_source: "facebook", utm_medium: "paid", utm_campaign: "free-consultation" } } }, { baseUrl: "https://app.example.com", businessName: "Acme" });
+    check("a plain-text part exists and carries the same content", mail.text.length > 40 && ["Sara", "+44 7911 123456", "Open lead:", "WhatsApp:", "Source: Facebook (paid), campaign: free-consultation"].every((x) => mail.text.includes(x)));
+    check("no promotional words in the subject or the first lines", !/free|offer|discount|sale|deal|win|click|buy|now|limited|promo|%|!/i.test(mail.subject + " " + mail.text.split("\n").slice(0, 2).join(" ")), mail.subject);
+    check("the html has no buttons, images, logo, banner, table or background colours", !/<img|<table|<button|background|border-radius|display:inline-block|text-transform/i.test(mail.html));
+    check("the html stays small", mail.html.length < 1800, String(mail.html.length));
+    const src = read("lib/new-lead-email.ts");
+    const send = src.slice(src.indexOf("export function resendSender"));
+    check("the send sets no tracking, no List-Unsubscribe, no marketing headers", !/List-Unsubscribe|track|tags|headers\s*:\s*\{[^}]*(Precedence|X-)/i.test(send.replace(/\/\/.*$/gm, "").replace(/Authorization|Content-Type/g, "")));
+    check("Profile > Notifications tells the owner to add the sender to contacts", /add leads@getnaroxe\.com to your contacts/.test(read("components/dashboard/profile/NotificationsForm.tsx")));
   }
 
   console.log("Resend call");
@@ -197,7 +210,7 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
   console.log("wiring");
   {
     const route = read("app/api/chat/route.ts");
-    check("sent from the extraction that already runs after the reply, inside its try/catch", /await notifyOwnerOfNewLead\(sessionId, tenantId, notify\);\s*\} catch/.test(route));
+    check("sent from the extraction that already runs after the reply, inside its try/catch", /notifyOwnerOfNewLead\(sessionId, tenantId, notify\)\.catch\([\s\S]{0,260}"notifyOwnerOfNewLead"\s*\);\s*\} catch/.test(route));
     check("the claim is an update where owner_notified_at is null (or still the exact stale claim)", /update\(\{ owner_notified_at: new Date\(\)\.toISOString\(\) \}\)/.test(route) && /query\.is\("owner_notified_at", null\)/.test(route) && /query\.eq\("owner_notified_at", row\.owner_notified_at\)/.test(route));
     check("the migration adds the column", /add column if not exists owner_notified_at timestamptz/.test(read("supabase/migrations/20261224000000_lead_owner_notified.sql")));
     const leadPage = read("app/dashboard/leads/[leadId]/page.tsx");

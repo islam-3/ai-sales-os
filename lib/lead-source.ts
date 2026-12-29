@@ -128,6 +128,22 @@ export function describeSource(source: LeadSource | null | undefined, at?: strin
   return parts.join(" · ");
 }
 
+/**
+ * The Source line of the new-lead email, in plain words: "Facebook (paid), campaign: free-consultation",
+ * "Google", "Referral: example.org", "Direct". The card keeps its own short form (describeSource).
+ */
+export function describeSourceForEmail(source: LeadSource | null | undefined): string {
+  const channel = channelOf(source);
+  if (!channel) return "Direct";
+  const paid = / ad$/.test(channel);
+  const parts = [paid ? `${channel.replace(/ ad$/, "")} (paid)` : channel];
+  const campaign = source?.utm_campaign?.trim();
+  if (campaign) parts.push(`campaign: ${campaign}`);
+  const content = source?.utm_content?.trim();
+  if (content && content !== campaign) parts.push(`content: ${content}`);
+  return parts.join(", ");
+}
+
 /** The stored source of a lead, validated again on the way out (it is a jsonb column anyone with write access could edit). */
 export function sourceOfLead(data: { source?: unknown } | null | undefined): LeadSource | undefined {
   return parseLeadSource(data?.source);
