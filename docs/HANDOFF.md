@@ -92,8 +92,8 @@ passed. Smoke test passed, 8 sessions, **$0.1459**, no new-lead email sent for
 smoke leads (`owner_notified_at` empty). Receipts:
 `passive-visitor-2026-12-29-{before,after}-{passive,engaged}.md`,
 `persona-suite-2026-12-29.md`. Free tests: all pass except
-`test-test-tenant-guard.ts` ("check-chat-live.ts posts directly"), which also
-fails on the previous master and was not touched.
+`test-test-tenant-guard.ts` ("check-chat-live.ts posts directly"). That one was
+a real hole, fixed the same day: see "Guard fix" below.
 
 1. **Timing re-asked, root cause.** "No" is in the acknowledgement list
    (correct everywhere else), so `collectedItems` and `nextLeadStep` did not
@@ -153,6 +153,15 @@ fails on the previous master and was not touched.
 7. **Prices (`lib/plans.ts`):** Starter $199, Growth $349, Pro $599 a month;
    annual $1,990, $3,490, $5,990 ("2 months free"); same limits; buttons still
    "Coming soon", no Paddle work.
+
+**Guard fix (2026-12-29, scripts only, no smoke test).** The production health
+check `scripts/check-chat-live.ts` posts to `/api/chat` itself, with the slug
+from `SLUG`, around `say()`'s `is_test` check (added 2026-11-27; the guard test
+started failing when it was written, and nobody saw it). `SLUG=prof-clinic`
+would have sent a real turn to prof-clinic. It runs in CI without database
+access, so it cannot use `say()`; it is now pinned to `test-clinic` and refuses
+any other `SLUG` before building a request. The guard test allows it only
+while pinned (reads the source and runs it with three other slugs).
 
 **Checker, persona suite 12-29 vs 12-23-b:** R5 1 -> 1 (persona 08 gone,
 persona 06 reply 8 new, same class), R13 auto 1 -> 0 (the hair reply is gone;
