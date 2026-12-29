@@ -85,6 +85,19 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.12 Email look restored (2026-12-29, merged `7391045`)
+
+The designed look (WhatsApp and Open lead buttons, table, colours, order of
+lines) is back, taken from `58302f0`. Kept: the text part, the subject
+"New lead: <name> (<business>)", the Source wording, no tracking or
+List-Unsubscribe headers, the keepAlive send, the `lead_email` status logic,
+and the contacts line in Notifications. Smoke passed, 8 sessions, no email for
+smoke leads.
+
+Plain-text email look reached Gmail Inbox on 12-29; reverted to the designed look at the owner's request; if lead emails land in Promotions again, the buttons are the likely trigger.
+
+(Section 0.11 below describes the plain look as current; the look is now the designed one.)
+
 ## 0.11 Inbox placement and photo requests in the visitor's language (2026-12-29, merged `967c736`)
 
 Smoke test passed, 8 sessions, **$0.1464**, no email for smoke leads.
