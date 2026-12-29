@@ -87,23 +87,30 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
     ["Score", score === null ? "none" : String(score)],
   ];
 
-  // Written to look like what it is: one person's work notification. Plain lines and simple
-  // links, no buttons, colours, table, images or logo, nothing promotional. Gmail filed the
-  // button-and-banner version under Promotions (prof-clinic, 2026-12-29, 10:24 UTC).
+  // The designed look (buttons, table, colours), restored at the owner's request on 2026-12-29 after
+  // the plain version reached the Gmail inbox. If lead emails land in Promotions again, the buttons
+  // are the likely trigger. The text part and the wording below are the plainer ones.
   const lines: string[] = [`A visitor left a phone number in your chat${ctx.businessName ? ` (${ctx.businessName})` : ""}.`];
   const details = rows.map(([k, v]) => `${k}: ${v}`);
   const links: [string, string][] = [["Open lead", open]];
   if (whatsapp) links.push(["WhatsApp", whatsapp]);
-  const link = ([label, href]: [string, string]) => `${escapeHtml(label)}: <a href="${escapeHtml(href)}">${escapeHtml(href)}</a>`;
+  const button = (href: string, label: string, color: string) =>
+    `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:8px;background:${color};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px">${escapeHtml(label)}</a>`;
   const html = [
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">`,
-    `<p>${escapeHtml(lines[0])}</p>`,
-    `<p>${details.map(escapeHtml).join("<br>")}</p>`,
-    `<p>${links.map(link).join("<br>")}</p>`,
-    `<p>${escapeHtml(LATER_NOTE)}</p>`,
-    `<p>${escapeHtml(FOOTER_NOTE)}</p>`,
+    `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#111827">`,
+    `<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280">New lead${ctx.businessName ? ` · ${escapeHtml(ctx.businessName)}` : ""}</p>`,
+    `<h1 style="margin:0 0 16px;font-size:22px">${escapeHtml(name)}</h1>`,
+    `<table style="border-collapse:collapse;width:100%;font-size:14px">`,
+    ...rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:6px 0">${escapeHtml(v)}</td></tr>`),
+    `</table>`,
+    `<p style="margin:20px 0 0">`,
+    whatsapp ? button(whatsapp, "WhatsApp", "#16a34a") : "",
+    button(open, "Open lead", "#111827"),
+    `</p>`,
+    `<p style="margin:16px 0 0;font-size:13px;color:#6b7280">${escapeHtml(LATER_NOTE)}</p>`,
+    `<p style="margin:24px 0 0;font-size:12px;color:#9ca3af">Naroxe. You can turn these emails off under Profile → Notifications.</p>`,
     `</div>`,
-  ].join("\n");
+  ].join("");
   const plain = [
     lines[0],
     "",

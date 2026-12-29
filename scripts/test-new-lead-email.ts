@@ -156,11 +156,11 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
   {
     const mail = buildLeadEmail(LEAD, { baseUrl: "https://app.example.com/", businessName: "Acme" });
     const all = mail.html + mail.text;
-    check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent: yes/.test(mail.text) && /Photo sent: yes/.test(mail.html));
-    check("WhatsApp is a plain link to wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && /WhatsApp: https:\/\/wa\.me\/447911123456/.test(mail.text) && /WhatsApp: <a /.test(mail.html));
+    check("name, number, goal, timing, photo, score all present", ["Sara", "+44 7911 123456", "a brighter smile before my wedding", "in June", "72"].every((x) => all.includes(x)) && /Photo sent: yes/.test(mail.text) && /Photo sent<\/td><td[^>]*>yes/.test(mail.html));
+    check("WhatsApp is a plain link to wa.me with the digits", mail.html.includes('href="https://wa.me/447911123456"') && /WhatsApp: https:\/\/wa\.me\/447911123456/.test(mail.text) && />WhatsApp<\/a>/.test(mail.html));
     check("Open lead is a plain link to the lead's own page, not the conversation", mail.html.includes('href="https://app.example.com/dashboard/leads/l1"') && /Open lead: https:\/\/app\.example\.com\/dashboard\/leads\/l1/.test(mail.text) && !/conversations/.test(mail.html + mail.text));
     const noPhoto = buildLeadEmail({ ...LEAD, qualification_data: {} }, { baseUrl: "https://x.co" });
-    check('no photo yet says "not yet", never "no"', /Photo sent: not yet/.test(noPhoto.html) && /Photo sent: not yet/.test(noPhoto.text) && !/Photo sent: no\b/.test(noPhoto.text));
+    check('no photo yet says "not yet", never "no"', /Photo sent<\/td><td[^>]*>not yet/.test(noPhoto.html) && /Photo sent: not yet/.test(noPhoto.text) && !/Photo sent: no\b/.test(noPhoto.text));
     check("one short line says more may arrive, in the html and the text", mail.html.includes(LATER_NOTE) && mail.text.includes(LATER_NOTE) && LATER_NOTE === "More details may arrive after this email; open the lead for the latest.");
     const bad = buildLeadEmail({ ...LEAD, contact_info: "+1222222222222222222", qualification_score: 80 }, { baseUrl: "https://x.co" });
     check("an invalid number is flagged, has no WhatsApp button, and the score is capped", /looks invalid/.test(bad.html) && !/wa\.me/.test(bad.html) && /Score: 40\b/.test(bad.text));
@@ -176,8 +176,10 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
     const mail = buildLeadEmail({ ...LEAD, qualification_data: { ...LEAD.qualification_data, source: { utm_source: "facebook", utm_medium: "paid", utm_campaign: "free-consultation" } } }, { baseUrl: "https://app.example.com", businessName: "Acme" });
     check("a plain-text part exists and carries the same content", mail.text.length > 40 && ["Sara", "+44 7911 123456", "Open lead:", "WhatsApp:", "Source: Facebook (paid), campaign: free-consultation"].every((x) => mail.text.includes(x)));
     check("no promotional words in the subject or the first lines", !/free|offer|discount|sale|deal|win|click|buy|now|limited|promo|%|!/i.test(mail.subject + " " + mail.text.split("\n").slice(0, 2).join(" ")), mail.subject);
-    check("the html has no buttons, images, logo, banner, table or background colours", !/<img|<table|<button|background|border-radius|display:inline-block|text-transform/i.test(mail.html));
-    check("the html stays small", mail.html.length < 1800, String(mail.html.length));
+    check("the html is the designed look: two coloured buttons, a table, the banner line, no images", /background:#16a34a/.test(mail.html) && /background:#111827/.test(mail.html) && /<table/.test(mail.html) && /text-transform:uppercase/.test(mail.html) && !/<img/i.test(mail.html));
+    check("the lines come in the designed order", ["Name","Number","Goal","Situation","Source","Timing","Photo sent","Score"].map((k) => mail.html.indexOf(`>${k}</td>`)).every((v, i, a) => v > -1 && (i === 0 || v > a[i - 1])));
+    check("the buttons are labelled WhatsApp and Open lead, WhatsApp first", mail.html.indexOf(">WhatsApp</a>") > -1 && mail.html.indexOf(">WhatsApp</a>") < mail.html.indexOf(">Open lead</a>"));
+    check("the footer says how to turn the emails off", /You can turn these emails off under Profile → Notifications/.test(mail.html));
     const src = read("lib/new-lead-email.ts");
     const send = src.slice(src.indexOf("export function resendSender"));
     check("the send sets no tracking, no List-Unsubscribe, no marketing headers", !/List-Unsubscribe|track|tags|headers\s*:\s*\{[^}]*(Precedence|X-)/i.test(send.replace(/\/\/.*$/gm, "").replace(/Authorization|Content-Type/g, "")));
