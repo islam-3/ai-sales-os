@@ -72,7 +72,7 @@ import { handoffsSoFar, MAX_HANDOFF_REPLIES, withoutTeamMentions } from "@/lib/t
 import { extractionCacheKey } from "@/lib/lead-extraction";
 import { degradedDatabaseTurn, degradedModelTurn, type DegradedTurnRow } from "@/lib/degraded-turn";
 import { parseLeadSource, type LeadSource } from "@/lib/lead-source";
-import { notifyNewLead, resendSender } from "@/lib/new-lead-email";
+import { notifyNewLead, resendSender, staleSending } from "@/lib/new-lead-email";
 import { ensureQuoteSent } from "@/lib/quote-sent";
 import type { TenantSettings } from "@/lib/tenant-settings";
 import { isAutomatedRun, OPENAI_STACK, shouldSkipCapture, testExtractionModel, testFallbackDrill, testOnlyResponseFields, testReplyModel } from "@/lib/test-tenant";
@@ -395,7 +395,14 @@ async function notifyOwnerOfNewLead(
     .eq("tenant_id", tenantId)
     .eq("session_id", sessionId)
     .maybeSingle();
-  if (error || !row || row.owner_notified_at || !row.contact_info) return;
+  if (error) {
+    console.error("[lead-email] could not read the lead", { sessionId, tenantId, error: String(error.message).slice(0, 160) });
+    return;
+  }
+  // Claimed earlier but the send never finished (the instance stopped between the claim and
+  // the send): one more try, once the claim is old enough that nothing can still be running.
+  const stale = Boolean(row && staleSending(row.qualification_data, row.owner_notified_at));
+  if (!row || (row.owner_notified_at && !stale) || !row.contact_info) return;
 
   const configured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
   // The account email is read only when an email will actually go out.
@@ -423,13 +430,18 @@ async function notifyOwnerOfNewLead(
     },
     {
       claim: async () => {
-        const { data } = await supabaseServer
-          .from("lead_profile")
-          .update({ owner_notified_at: new Date().toISOString() })
-          .eq("id", row.id)
-          .is("owner_notified_at", null)
-          .select("id");
+        // Compare-and-swap: from "not claimed", or from the exact stale claim this turn saw.
+        let query = supabaseServer.from("lead_profile").update({ owner_notified_at: new Date().toISOString() }).eq("id", row.id);
+        query = stale && row.owner_notified_at ? query.eq("owner_notified_at", row.owner_notified_at) : query.is("owner_notified_at", null);
+        const { data } = await query.select("id");
         return Array.isArray(data) && data.length === 1;
+      },
+      record: async (state) => {
+        // Read just before writing, so nothing the extraction stored a moment ago is overwritten.
+        const { data: current } = await supabaseServer.from("lead_profile").select("qualification_data").eq("id", row.id).maybeSingle();
+        const merged = { ...(current?.qualification_data ?? {}), lead_email: { ...state, at: new Date().toISOString() } };
+        const { error: writeError } = await supabaseServer.from("lead_profile").update({ qualification_data: merged }).eq("id", row.id);
+        if (writeError) console.error("[lead-email] could not record the status", { sessionId, tenantId, error: String(writeError.message).slice(0, 160) });
       },
       release: async () => {
         await supabaseServer.from("lead_profile").update({ owner_notified_at: null }).eq("id", row.id);
