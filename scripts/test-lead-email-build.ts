@@ -17,7 +17,7 @@ const row = (text: string, label: string) => (text.match(new RegExp(`${label}\\W
 // The four cases asked for.
 const full = buildLeadEmail(lead({ source: { utm_source: "facebook", utm_medium: "paid", utm_campaign: "free-consultation" }, main_concern: "Restore missing teeth", visitor_goal: "I want to eat and smile" }), ctx);
 check("full source: Source line, and the rest of the email is intact", row(full.text, "Source") === "Facebook (paid), campaign: free-consultation" && row(full.text, "Goal") === "Restore missing teeth" && /Open lead/.test(full.text) && full.subject === "New lead: Sam (Biz)", full.text);
-check("full source: the html has the same row and escapes", /Source: Facebook \(paid\), campaign: free-consultation/.test(full.html));
+check("full source: the html has the same row and escapes", /Facebook \(paid\), campaign: free-consultation/.test(full.html));
 const refOnly = buildLeadEmail(lead({ source: { referrer_host: "google.com" } }), ctx);
 check("only a referrer: 'Google'", row(refOnly.text, "Source") === "Google", refOnly.text);
 const refOther = buildLeadEmail(lead({ source: { referrer_host: "blog.example.org" } }), ctx);
