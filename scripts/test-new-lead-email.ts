@@ -198,7 +198,7 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof notify
   {
     const route = read("app/api/chat/route.ts");
     check("sent from the extraction that already runs after the reply, inside its try/catch", /await notifyOwnerOfNewLead\(sessionId, tenantId, notify\);\s*\} catch/.test(route));
-    check("the claim is an update where owner_notified_at is null", /\.update\(\{ owner_notified_at: new Date\(\)\.toISOString\(\) \}\)[\s\S]{0,80}\.is\("owner_notified_at", null\)/.test(route));
+    check("the claim is an update where owner_notified_at is null (or still the exact stale claim)", /update\(\{ owner_notified_at: new Date\(\)\.toISOString\(\) \}\)/.test(route) && /query\.is\("owner_notified_at", null\)/.test(route) && /query\.eq\("owner_notified_at", row\.owner_notified_at\)/.test(route));
     check("the migration adds the column", /add column if not exists owner_notified_at timestamptz/.test(read("supabase/migrations/20261224000000_lead_owner_notified.sql")));
     const leadPage = read("app/dashboard/leads/[leadId]/page.tsx");
     check("the lead page shows the card open, scoped to the owner's tenant", /<LeadCard lead=\{lead\} expanded/.test(leadPage) && /\.eq\("tenant_id", tenantId\)/.test(leadPage));

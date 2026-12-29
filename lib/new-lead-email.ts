@@ -42,6 +42,19 @@ export const escapeHtml = (s: string) =>
 /** The email goes out the moment the number is captured, before a photo or the rest may arrive. */
 export const LATER_NOTE = "More details may arrive after this email; open the lead for the latest.";
 
+/**
+ * Runs one part of the email and falls back when it throws. A line that cannot
+ * be built (an odd stored value) must cost the email that line, never the email.
+ */
+function safely<T>(part: string, fallback: T, fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    console.error("[lead-email] could not build a part of the email", { part, error: String((error as Error)?.message ?? error).slice(0, 160) });
+    return fallback;
+  }
+}
+
 export type LeadEmail = { subject: string; html: string; text: string };
 
 /** The email for one lead. Plain, short, English. */
@@ -50,7 +63,7 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
   const name = lead.name?.trim() || "Unknown";
   const number = lead.contact_info?.trim() || "";
   const invalid = numberLooksInvalid(number);
-  const { goal, situation } = goalAndSituation(data, { name: lead.name, contact: lead.contact_info });
+  const { goal, situation } = safely("goal", { goal: null, situation: null }, () => goalAndSituation(data, { name: lead.name, contact: lead.contact_info }));
   const timing = text(data.timeline);
   const attachments = data.attachments;
   const photo = Array.isArray(attachments) && attachments.length > 0;
@@ -65,7 +78,7 @@ export function buildLeadEmail(lead: LeadForEmail, ctx: { baseUrl: string; busin
     ["Number", number ? `${number}${invalid ? " (looks invalid, check it with the visitor)" : ""}` : "none"],
     ["Goal", goal ?? NOT_STATED],
     ["Situation", situation ?? NOT_STATED],
-    ["Source", describeSource(sourceOfLead(data), lead.created_at ?? new Date())],
+    ["Source", safely("source", "not available", () => describeSource(sourceOfLead(data), lead.created_at ?? new Date()))],
     ["Timing", timing || "not stated"],
     ["Photo sent", photo ? "yes" : "not yet"],
     ["Score", score === null ? "none" : String(score)],
@@ -128,11 +141,33 @@ export function appBaseUrl(env: { APP_URL?: string; VERCEL_PROJECT_PRODUCTION_UR
   return "https://ai-sales-os-drab.vercel.app";
 }
 
+/** A claim older than this with the status still "sending" means the instance stopped before the send finished. */
+export const STALE_SENDING_MS = 120_000;
+
+/** The email status stored on the lead (qualification_data.lead_email), or undefined for a lead from before it existed. */
+export function leadEmailStatus(data: Record<string, unknown> | null | undefined): { status?: string; reason?: string; at?: string } | undefined {
+  const v = data?.lead_email;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as { status?: string; reason?: string; at?: string }) : undefined;
+}
+
+/**
+ * A lead claimed for its email whose send never finished: the status is still "sending"
+ * and the claim is old. Only a status written by this code counts, so a lead from before it
+ * existed (claimed, no status) is never emailed a second time.
+ */
+export function staleSending(data: Record<string, unknown> | null | undefined, claimedAt: string | null | undefined, now: number = Date.now()): boolean {
+  if (leadEmailStatus(data)?.status !== "sending" || !claimedAt) return false;
+  const at = Date.parse(claimedAt);
+  return Number.isFinite(at) && now - at > STALE_SENDING_MS;
+}
+
 export type NotifyDeps = {
   /** Claims the lead for notification: true only for the first caller (an atomic update where owner_notified_at is null). */
   claim: () => Promise<boolean>;
   /** Gives the claim back after a failed send, so a later turn can try again. */
   release: () => Promise<void>;
+  /** Writes what happened on the lead, so "why no email?" is one database read. Best effort. */
+  record?: (state: { status: "sending" | "sent" | "failed"; reason?: string }) => Promise<void>;
   /** Sends one email; resolves when the provider accepted it, rejects otherwise. */
   send: (mail: LeadEmail & { to: string; from: string }) => Promise<void>;
   log?: (message: string, detail?: unknown) => void;
@@ -156,24 +191,30 @@ export async function notifyNewLead(
   deps: NotifyDeps
 ): Promise<{ outcome: NotifyOutcome; reason?: string }> {
   const log = deps.log ?? (() => {});
+  const record = (state: { status: "sending" | "sent" | "failed"; reason?: string }) => (deps.record ? deps.record(state).catch(() => {}) : Promise.resolve());
+  // True from the moment the claim is ours. Every way out after that either sent the
+  // email or gave the claim back: a lead left claimed with nothing sent never gets
+  // another try (the outer catch used to leave it so).
+  let claimed = false;
   try {
     const decision = decideNotify({ automated: input.automated, settings: input.settings, contact: input.lead.contact_info, ownerEmail: input.ownerEmail, env: input.env });
     if (!decision.send) return { outcome: "skipped", reason: decision.reason };
     // One email per lead: the first caller to claim it sends; the column is
     // set before the send, so a second turn running at the same time cannot.
     if (!(await deps.claim())) return { outcome: "skipped", reason: "already notified" };
+    claimed = true;
+    await record({ status: "sending" });
     const mail = buildLeadEmail(input.lead, { baseUrl: appBaseUrl(input.env), businessName: input.businessName });
-    try {
-      await deps.send({ ...mail, to: decision.to, from: input.env.EMAIL_FROM as string });
-      return { outcome: "sent" };
-    } catch (error) {
-      log("[lead-email] send failed", error);
-      await deps.release().catch(() => {});
-      return { outcome: "failed", reason: String((error as Error)?.message ?? error).slice(0, 200) };
-    }
+    await deps.send({ ...mail, to: decision.to, from: input.env.EMAIL_FROM as string });
+    claimed = false;
+    await record({ status: "sent" });
+    return { outcome: "sent" };
   } catch (error) {
+    const reason = String((error as Error)?.message ?? error).slice(0, 200);
     log("[lead-email] failed", error);
-    return { outcome: "failed", reason: String((error as Error)?.message ?? error).slice(0, 200) };
+    if (claimed) await deps.release().catch(() => {});
+    await record({ status: "failed", reason });
+    return { outcome: "failed", reason };
   }
 }
 
