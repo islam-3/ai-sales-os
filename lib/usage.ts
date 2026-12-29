@@ -39,7 +39,10 @@ export type UsageCallType =
   // Drafting a welcome message from the business's own details, and
   // translating one. Both owner-initiated, both one call per press.
   | "greeting_suggestion"
-  | "greeting_translation";
+  | "greeting_translation"
+  // The owner's photo requests translated into the fixed-sentence languages,
+  // once per save of the Business page (one call per save, none per conversation).
+  | "photo_request_translation";
 
 export type RecordUsageInput = {
   tenantId: string;

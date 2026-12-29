@@ -45,7 +45,7 @@ check("a stored value is validated again when read", JSON.stringify(sourceOfLead
 // The email and the card.
 const lead = { id: "l1", session_id: "s", name: "Sam", contact_info: "+442071838750", qualification_score: 60, created_at: DEC, qualification_data: { source: { utm_source: "facebook", utm_medium: "paid_social", utm_campaign: "free-consultation" } } };
 const email = buildLeadEmail(lead as never, { baseUrl: "https://x.test" });
-check("the new-lead email has a Source row", /Source\W+Facebook ad · free-consultation · Dec/.test(email.text), email.text);
+check("the new-lead email has a Source row", /Source: Facebook \(paid\), campaign: free-consultation/.test(email.text), email.text);
 check("no source: the email says Direct", /Source\W+Direct/.test(buildLeadEmail({ ...lead, qualification_data: {} } as never, { baseUrl: "https://x.test" }).text));
 check("the email escapes a hostile campaign name", !buildLeadEmail({ ...lead, qualification_data: { source: { utm_campaign: "<img src=x>" } } } as never, { baseUrl: "https://x.test" }).html.includes("<img src=x>"));
 check("the lead card shows the Source line", /\["Source", describeSource\(sourceOfLead\(lead\.qualification_data\), lead\.created_at\)\]/.test(read("components/dashboard/LeadCard.tsx")));

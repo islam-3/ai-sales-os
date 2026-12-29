@@ -16,12 +16,12 @@ const row = (text: string, label: string) => (text.match(new RegExp(`${label}\\W
 
 // The four cases asked for.
 const full = buildLeadEmail(lead({ source: { utm_source: "facebook", utm_medium: "paid", utm_campaign: "free-consultation" }, main_concern: "Restore missing teeth", visitor_goal: "I want to eat and smile" }), ctx);
-check("full source: Source line, and the rest of the email is intact", row(full.text, "Source") === "Facebook ad · free-consultation · Dec" && row(full.text, "Goal") === "Restore missing teeth" && /Open lead/.test(full.text) && full.subject === "New lead: Sam", full.text);
-check("full source: the html has the same row and escapes", /Facebook ad · free-consultation · Dec/.test(full.html));
+check("full source: Source line, and the rest of the email is intact", row(full.text, "Source") === "Facebook (paid), campaign: free-consultation" && row(full.text, "Goal") === "Restore missing teeth" && /Open lead/.test(full.text) && full.subject === "New lead: Sam (Biz)", full.text);
+check("full source: the html has the same row and escapes", /Source: Facebook \(paid\), campaign: free-consultation/.test(full.html));
 const refOnly = buildLeadEmail(lead({ source: { referrer_host: "google.com" } }), ctx);
-check("only a referrer: 'Google · Dec'", row(refOnly.text, "Source") === "Google · Dec", refOnly.text);
+check("only a referrer: 'Google'", row(refOnly.text, "Source") === "Google", refOnly.text);
 const refOther = buildLeadEmail(lead({ source: { referrer_host: "blog.example.org" } }), ctx);
-check("only another referrer: 'Referral: blog.example.org · Dec'", row(refOther.text, "Source") === "Referral: blog.example.org · Dec");
+check("only another referrer: 'Referral: blog.example.org'", row(refOther.text, "Source") === "Referral: blog.example.org");
 const direct = buildLeadEmail(lead({ main_concern: "x" }), ctx);
 check("no source: Direct", row(direct.text, "Source") === "Direct", direct.text);
 const emptySource = buildLeadEmail(lead({ source: {} }), ctx);

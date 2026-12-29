@@ -18,8 +18,15 @@
 //
 // Pure. Tested in scripts/test-photo-request.ts.
 
-export type PhotoRequestRow = { service: string; ask: string };
-export type PhotoRequests = { rows: PhotoRequestRow[]; default_ask?: string };
+/**
+ * The owner's text in the languages the fixed sentences exist in, made once when the owner
+ * saves (lib/photo-request-i18n.ts). `from` is the exact text that was translated: when the owner
+ * edits the text, `from` no longer matches and the translations are not used (nor shown stale).
+ */
+export type AskTranslations = { from: string; text: Record<string, string> };
+
+export type PhotoRequestRow = { service: string; ask: string; ask_t?: AskTranslations };
+export type PhotoRequests = { rows: PhotoRequestRow[]; default_ask?: string; default_ask_t?: AskTranslations };
 
 /** The neutral default, when the owner wrote nothing. */
 export const NEUTRAL_PHOTO_ASK = "a photo or document about your case";
@@ -31,6 +38,24 @@ const MAX_ASK = 300;
 const clean = (v: unknown, max: number): string =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
+/** Stored translations, or undefined when absent, malformed, or made from other text than `ask`. */
+export function parseAskTranslations(value: unknown, ask: string): AskTranslations | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  if (v.from !== ask || !v.text || typeof v.text !== "object") return undefined;
+  const text: Record<string, string> = {};
+  for (const [lang, t] of Object.entries(v.text as Record<string, unknown>)) {
+    const c = clean(t, MAX_ASK * 2);
+    if (/^[a-z]{2}$/.test(lang) && c) text[lang] = c;
+  }
+  return Object.keys(text).length ? { from: ask, text } : undefined;
+}
+
+/** The ask in one language: the owner's own text for the language they wrote it in, else the stored translation, else undefined. */
+export function askIn(ask: string, translations: AskTranslations | undefined, language: string): string | undefined {
+  return translations && translations.from === ask ? translations.text[language] : undefined;
+}
+
 /** Whatever was stored, as a safe value; undefined when nothing usable is left. */
 export function parsePhotoRequests(value: unknown): PhotoRequests | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -41,14 +66,21 @@ export function parsePhotoRequests(value: unknown): PhotoRequests | undefined {
       if (!r || typeof r !== "object") continue;
       const service = clean((r as Record<string, unknown>).service, MAX_SERVICE);
       const ask = clean((r as Record<string, unknown>).ask, MAX_ASK);
-      if (service && ask) rows.push({ service, ask });
+      if (service && ask) {
+        const ask_t = parseAskTranslations((r as Record<string, unknown>).ask_t, ask);
+        rows.push(ask_t ? { service, ask, ask_t } : { service, ask });
+      }
       if (rows.length >= MAX_PHOTO_ROWS) break;
     }
   }
   const default_ask = clean(root.default_ask, MAX_ASK);
   if (rows.length === 0 && !default_ask) return undefined;
   const out: PhotoRequests = { rows };
-  if (default_ask) out.default_ask = default_ask;
+  if (default_ask) {
+    out.default_ask = default_ask;
+    const t = parseAskTranslations(root.default_ask_t, default_ask);
+    if (t) out.default_ask_t = t;
+  }
   return out;
 }
 
@@ -95,9 +127,9 @@ export function pickPhotoAsk(
   config: PhotoRequests | undefined,
   visitorMessages: string[],
   assistantMessages: string[] = []
-): { ask: string; source: "row" | "default" | "neutral" } {
+): { ask: string; source: "row" | "default" | "neutral"; translations?: AskTranslations } {
   const row = config ? matchPhotoRow(config.rows, visitorMessages, assistantMessages) : null;
-  if (row) return { ask: row.ask, source: "row" };
-  if (config?.default_ask) return { ask: config.default_ask, source: "default" };
+  if (row) return { ask: row.ask, source: "row", translations: row.ask_t };
+  if (config?.default_ask) return { ask: config.default_ask, source: "default", translations: config.default_ask_t };
   return { ask: NEUTRAL_PHOTO_ASK, source: "neutral" };
 }

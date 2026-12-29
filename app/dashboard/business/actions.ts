@@ -11,6 +11,7 @@ import { OPENAI_STACK } from "@/lib/test-tenant";
 import { suggestGreetingOpenAI, translateGreetingOpenAI } from "@/lib/greeting-openai";
 import type { GreetingDraftInput, GreetingTranslationInput } from "@/lib/greeting-prompts";
 import { recordUsage } from "@/lib/usage";
+import { openAITranslate, TRANSLATION_MODEL, withTranslations } from "@/lib/photo-request-i18n";
 import { SOURCE_LANGUAGE_CODE, translationSourceFor } from "@/lib/chat-intro-i18n";
 import { languageName, resolveLanguageCode } from "@/lib/languages";
 import { classifyModelError } from "@/lib/model-errors";
@@ -76,6 +77,19 @@ export async function updateBusinessSettings(patch: TenantSettings): Promise<voi
   // Re-parsed on the way out so anything malformed already in the column
   // is normalised rather than merged forward.
   const merged = parseTenantSettings({ ...parseTenantSettings(current.settings), ...patch });
+
+  // The owner's photo requests are translated once here, for every language the fixed photo
+  // sentence exists in, so a visitor in another language is never shown the owner's words in
+  // the wrong one (lib/photo-request-i18n.ts). One call per save that changed a text; a failure
+  // saves the settings as they are and the reply falls back to the owner's own words.
+  if ("photo_requests" in patch && merged.photo_requests) {
+    const translated = await withTranslations(merged.photo_requests, openAITranslate(openai));
+    if (translated.tokens) {
+      void recordUsage({ tenantId, callType: "photo_request_translation", provider: "openai", model: TRANSLATION_MODEL, tokens: translated.tokens });
+    }
+    if (translated.called && !translated.ok) console.error("[photo-requests] translation failed; saved without it", { tenantId });
+    if (translated.config) merged.photo_requests = translated.config;
+  }
 
   const { error } = await supabase.from("tenants").update({ settings: merged }).eq("id", tenantId);
 

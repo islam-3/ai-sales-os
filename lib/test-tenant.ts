@@ -190,6 +190,8 @@ export const OPENAI_STACK = {
   judge: "gpt-6.1-terra",
   shorten: "gpt-6.1-terra",
   greeting: "gpt-6.1-terra",
+  // Owner-saved short texts translated once per save (lib/photo-request-i18n.ts).
+  translation: "gpt-6-luna",
 } as const;
 
 /**
