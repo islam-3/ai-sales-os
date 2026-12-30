@@ -113,7 +113,14 @@ Notes for whoever continues:
   dashboard); `qualification_data.was_locked` records it.
 - **Tenants that were on an expired trial now get the form.** On 2026-12-30:
   prof-clinic (trial ended 2026-08-29) and demo-clinic (trial ended 2026-08-13).
-  prof-clinic must be moved to an active plan to keep its full chat (see below).
+  prof-clinic was moved (with the owner's yes, 2026-12-30) to status active, plan
+  pro, period 2026-12-30 to 2027-01-30, counter 0; nothing else on it changed.
+  An active plan whose period has lapsed counts from zero (renewal) and the
+  database rolls the period on the next conversation, so it keeps its full chat
+  every month with no further write (checked for dates through 2028).
+  demo-clinic (expired trial) still gets the form.
+- Smoke test of the merge (`e48f578`) passed, 8 sessions, no emails for smoke leads.
+  Local pair: $0.1334 total (2 passive-English + 2 engaged runs), every bar met.
 
 ## 0.12 Email look restored (2026-12-29, merged `7391045`)
 
