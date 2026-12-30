@@ -1,3 +1,4 @@
+import { isLocked } from "@/lib/usage-access";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getCurrentTenant } from "@/lib/dashboard-tenant";
@@ -68,12 +69,22 @@ export default async function ConversationPage({
 
   const { supabase, tenantId, businessName } = context;
 
-  const { data: rows, error } = await supabase
-    .from("conversations")
-    .select("id, role, content, created_at")
+  // The conversation of a locked lead is not shown until the lead unlocks.
+  const { data: leadOfSession } = await supabase
+    .from("lead_profile")
+    .select("qualification_data")
     .eq("tenant_id", tenantId)
     .eq("session_id", sessionId)
-    .order("created_at", { ascending: true });
+    .maybeSingle();
+  const hidden = isLocked((leadOfSession?.qualification_data as Record<string, unknown> | null) ?? null);
+  const { data: rows, error } = hidden
+    ? { data: [] as { id: string; role: string; content: string; created_at: string }[], error: null }
+    : await supabase
+        .from("conversations")
+        .select("id, role, content, created_at")
+        .eq("tenant_id", tenantId)
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: true });
 
   return (
     <DashboardShell

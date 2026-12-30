@@ -1,4 +1,5 @@
 import { supabaseServer } from "./supabase-server";
+import { TENANT_SUBSCRIPTION_COLUMNS, type TenantSubscriptionRow } from "./subscription";
 import { parseTenantSettings, type TenantSettings } from "./tenant-settings";
 
 export type ResolvedTenant = {
@@ -11,6 +12,8 @@ export type ResolvedTenant = {
   logoUrl: string | null;
   /** Raw stored value; callers run it through resolveBrandColor(). */
   brandColor: string | null;
+  /** Plan, trial and period columns: what lib/usage-access.ts decides the chat's access from. */
+  subscription: TenantSubscriptionRow;
 };
 
 // Looks up a tenant by its public slug — the one shared lookup used by
@@ -41,7 +44,7 @@ export class TenantStoreUnavailable extends Error {
 export async function resolveTenantBySlug(slug: string): Promise<ResolvedTenant | null> {
   const { data, error } = await supabaseServer
     .from("tenants")
-    .select("id, business_name, industry, description, settings, logo_url, brand_color")
+    .select(`id, business_name, industry, description, settings, logo_url, brand_color, ${TENANT_SUBSCRIPTION_COLUMNS}`)
     .eq("slug", slug)
     .maybeSingle();
 
@@ -59,5 +62,14 @@ export async function resolveTenantBySlug(slug: string): Promise<ResolvedTenant 
     settings: parseTenantSettings(data.settings),
     logoUrl: data.logo_url ?? null,
     brandColor: data.brand_color ?? null,
+    subscription: {
+      plan_id: data.plan_id ?? null,
+      subscription_status: data.subscription_status ?? null,
+      trial_started_at: data.trial_started_at ?? null,
+      trial_ends_at: data.trial_ends_at ?? null,
+      current_period_start: data.current_period_start ?? null,
+      current_period_end: data.current_period_end ?? null,
+      current_period_conversations: data.current_period_conversations ?? null,
+    },
   };
 }

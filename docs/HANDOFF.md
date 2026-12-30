@@ -85,6 +85,36 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.13 Usage rules and cost protection (2026-12-30)
+
+**Before this, nothing protected cost:** plans, the trial window and the
+per-period counter existed (`lib/plans.ts`, `lib/subscription.ts`,
+`record_conversation_start`), but everything was advisory: any tenant, trial
+ended or not, kept a full model chat forever. No rate limit, no message cap, no
+lead locking.
+
+Built (details and values in README "Usage rules and cost protection"):
+`lib/usage-access.ts` (pure rules, fixed texts in 7 languages),
+`lib/usage-gate.ts` (reads and writes), the gate in `app/api/chat/route.ts`
+(before any model call), the contact form in `components/chat/ChatClient.tsx`
+(`POST /api/chat` with `contactForm`), the lock flag in
+`lead_profile.qualification_data.locked` (**no migration**), locked leads hidden
+from the dashboard, lead page and conversation page, "N leads waiting" banner,
+no new-lead email for a locked lead, honest banner wording
+(`lib/subscription.ts`). Test: `scripts/test-usage-limits.ts`.
+
+Notes for whoever continues:
+- `past_due` grace runs from `current_period_end` (there is no `past_due_since`
+  column); when Paddle lands, set the period end to the due date or add the column.
+- The per-visitor count reads `conversations.meta->>visitor` (first reply of each
+  conversation); an index on it would help at volume.
+- Locked leads from a conversation with no number are not counted as "waiting".
+- A lead that was locked and later unlocks gets no email (it appears on the
+  dashboard); `qualification_data.was_locked` records it.
+- **Tenants that were on an expired trial now get the form.** On 2026-12-30:
+  prof-clinic (trial ended 2026-08-29) and demo-clinic (trial ended 2026-08-13).
+  prof-clinic must be moved to an active plan to keep its full chat (see below).
+
 ## 0.12 Email look restored (2026-12-29, merged `7391045`)
 
 The designed look (WhatsApp and Open lead buttons, table, colours, order of
@@ -367,6 +397,9 @@ round per fault.
 (timing answers), 6, 7 and 9, the goal/situation fault, the extraction cache
 key, the new-chat action and the prices.
 
+0. **Native review of the fallback form text** (`GATE_TEXTS` in
+   `lib/usage-access.ts`, 7 languages: form heading, labels, thanks, message-cap
+   text, invalid-number text).
 1a. **`test-capture-cap.ts` is flaky** (see 0.9): find which step and make it
    deterministic.
 1. **R5:** a reply to "Can I talk to a real person?" gives contact details

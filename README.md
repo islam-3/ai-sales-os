@@ -397,6 +397,45 @@ It adds **nothing per conversation**: the reply picks the stored version for
 the visitor's language with no model call. Metered as
 `photo_request_translation`.
 
+### Usage rules and cost protection (2026-12-30)
+
+Every free or unpaid conversation costs about 2.2 cents, so one function,
+`decideAccess` (`lib/usage-access.ts`), answers "may this tenant use the model
+now, and are new leads locked". It reads the subscription columns (trial /
+active / past_due / canceled; Paddle will set them later). No model is called
+anywhere in the gate (`lib/usage-gate.ts`), and a test fails if one is imported.
+
+| Rule | What happens |
+|---|---|
+| Over the plan, up to +20% | The chat keeps running; the lead is **locked** (hidden from the dashboard, no email). Starter: conversations 1,501-1,800. |
+| Past +20%, no active plan (trial over, cancelled, past due beyond grace) | **No model call.** The visitor sees a short contact form in their language (fixed text, 7 languages); what they leave is a locked lead. |
+| Locked leads | Unlock when the next period starts (they count toward that month) and at once on an upgrade (as many as the plan has room for, oldest first). The dashboard says "N leads waiting". |
+| past_due | 3 days of grace after the due date (`current_period_end`) with the full chat, then the form. |
+| Trial | 7 days or 100 conversations, whichever first, then the form (no 20% on a trial). |
+
+Count limits decide only when a conversation **starts**; one under way is never
+cut off. Time and status (trial over, cancelled) apply to every turn.
+
+Caps, and why these values (all in `lib/usage-access.ts`; test tenants are exempt from every one):
+
+- **30 visitor messages per conversation**, all tenants. Real conversations
+  (prof-clinic, 22): median 9, 90th percentile 13, longest 17; scripted personas
+  run 13-21. 30 is about 2x the longest real one; it ends politely in the
+  visitor's language and keeps the lead (asks for a contact if there is none).
+- **5 new conversations per visitor per 24 hours**, free/trial tenants only. The
+  visitor is a short hash of their address, stored on the first reply's meta. A
+  person opens one or two; a script opens dozens. Cost bound: 5 x $0.022 = $0.11
+  per visitor per day.
+- **$5 a day across all free/trial usage** (non-test tenants, UTC day, read from
+  `usage_events`): about 225 conversations, or two full 100-conversation trials a
+  day. Reached: new free conversations get the form until the next UTC day, and
+  `[usage] DAILY FREE SPEND CAP REACHED` is logged once a day per instance.
+  Paying tenants are never held by the last two.
+
+The gate adds two reads per turn on non-test tenants and nothing per model call;
+the fixed form text costs nothing. No model call is added (rule 6): the cost per
+conversation in this README is unchanged.
+
 ### The rule
 
 **Every model call in the product calls `recordUsage`.** A call missing

@@ -140,7 +140,7 @@ console.log("\n--- the chat route degrades rather than 500s ---");
 const routeSrc = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
 check(
   "the handler is wrapped in a catch",
-  /try \{\s*return await handleChat\(body\);\s*\} catch/.test(routeSrc),
+  /try \{\s*return await handleChat\(body, req\.headers\);\s*\} catch/.test(routeSrc),
   "without this, an out-of-credit account served every visitor a bare 500"
 );
 check(

@@ -99,6 +99,16 @@ export function ChatClient({
   // and ends up with the transcript appended underneath it.
   const [restoring, setRestoring] = useState(true);
   const [input, setInput] = useState("");
+  // The no-model path (lib/usage-access.ts): the server answers with a contact form instead of a reply from the assistant.
+  const [gate, setGate] = useState<{
+    kind: "form" | "limit" | "done";
+    language?: string;
+    texts?: { name: string; phone: string; send: string; thanks: string; invalidPhone: string };
+  } | null>(null);
+  const [gateName, setGateName] = useState("");
+  const [gatePhone, setGatePhone] = useState("");
+  const [gateError, setGateError] = useState<string | null>(null);
+  const firstMessageRef = useRef("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -232,6 +242,8 @@ export function ChatClient({
     const id = crypto.randomUUID();
     setSessionId(id);
     setMessages([]);
+    setGate(null);
+    firstMessageRef.current = "";
     setRestoredGreeting(null);
     setInput("");
     setSelectedFile(null);
@@ -321,6 +333,7 @@ export function ChatClient({
     if ((!trimmed && !file) || isLoading || restoring) return;
 
     hasSent.current = true;
+    if (!firstMessageRef.current) firstMessageRef.current = trimmed;
     const localImage = file ? URL.createObjectURL(file) : null;
 
     setMessages((prev) => [
@@ -372,6 +385,8 @@ export function ChatClient({
             messages.length === 0 && restoredGreeting === null ? greeting : undefined,
           // Where the visit came from; the server keeps the first one it is given.
           source: sourceRef.current,
+          // Picks the language of the fixed contact-form text when the visitor's own words cannot.
+          browserLanguage: typeof navigator !== "undefined" ? navigator.language : undefined,
         }),
       });
 
@@ -384,6 +399,7 @@ export function ChatClient({
         ...prev,
         { role: "assistant", content: data.reply, at: new Date() },
       ]);
+      if (data.gate) setGate({ kind: data.gate.kind, language: data.gate.language, texts: data.gate.texts });
     } catch (err) {
       console.error("Chat request failed:", err);
       setMessages((prev) => [
@@ -394,6 +410,38 @@ export function ChatClient({
           at: new Date(),
         },
       ]);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function submitContact(e: FormEvent) {
+    e.preventDefault();
+    if (isLoading || !gate?.texts) return;
+    setGateError(null);
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug,
+          sessionId,
+          contactForm: { name: gateName, phone: gatePhone, message: firstMessageRef.current },
+          browserLanguage: typeof navigator !== "undefined" ? navigator.language : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 422) {
+        setGateError(data.error || gate.texts.invalidPhone);
+        return;
+      }
+      if (!res.ok) throw new Error(data.error || "Something went wrong");
+      setMessages((prev) => [...prev, { role: "assistant", content: data.reply, at: new Date() }]);
+      setGate({ kind: "done", texts: gate.texts });
+    } catch (err) {
+      console.error("Contact form failed:", err);
+      setGateError("Sorry, something went wrong. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -557,6 +605,26 @@ export function ChatClient({
       </div>
 
       {/* ── Composer ──────────────────────────────────────────────── */}
+      {gate?.kind === "form" && gate.texts && (
+        <form className="nx-composer" onSubmit={submitContact}>
+          <div className="nx-composer__inner">
+            <div className="nx-field">
+              <input className="nx-input" dir="auto" type="text" value={gateName} onChange={(e) => setGateName(e.target.value)} placeholder={gate.texts.name} aria-label={gate.texts.name} autoComplete="name" disabled={isLoading} />
+            </div>
+            <div className="nx-composer__row">
+              <div className="nx-field">
+                <input className="nx-input" dir="ltr" type="tel" value={gatePhone} onChange={(e) => setGatePhone(e.target.value)} placeholder={gate.texts.phone} aria-label={gate.texts.phone} autoComplete="tel" disabled={isLoading} />
+              </div>
+              <button type="submit" className="nx-send" disabled={isLoading || !gateName.trim() || !gatePhone.trim()} aria-label={gate.texts.send}>
+                <SendIcon />
+              </button>
+            </div>
+            {gateError && <p className="nx-legal" role="alert">{gateError}</p>}
+          </div>
+        </form>
+      )}
+
+      {!gate && (
       <form className="nx-composer" onSubmit={handleSubmit}>
         <div className="nx-composer__inner">
         {selectedPreview && (
@@ -621,6 +689,7 @@ export function ChatClient({
         </p>
         </div>
       </form>
+      )}
 
       {/* ── Photo consent ─────────────────────────────────────────── */}
       {showPhotoConsent && (
