@@ -1,13 +1,9 @@
 // Derives a tenant's subscription state from its stored columns.
 //
-// The single most important property of everything in this file: it is
-// ADVISORY. Nothing here can stop a conversation. A visitor talking to a
-// business that is over its limit, out of trial, or past due gets exactly
-// the same experience as any other visitor. The output is used only to
-// decide what the business owner is told on their dashboard.
-//
-// That's a deliberate product decision — a lead lost because a customer's
-// card expired is worse for both sides than the overage.
+// This file only DESCRIBES the state, for the dashboard. What the chat does
+// about it (the 20% overage with locked leads, the contact form with no model
+// call, the grace period) is decided in lib/usage-access.ts from the same
+// columns. The wording below must stay true to those rules.
 
 import { getPlan, nextPlanUp, type Plan } from "./plans";
 
@@ -170,7 +166,7 @@ export function getUsageBannerContent(state: SubscriptionState): UsageBannerCont
     return {
       tone: "destructive",
       title: "Your free trial has ended",
-      body: `${reason} Your assistant is still answering visitors and you won't be cut off — choose a plan to keep it that way.`,
+      body: `${reason} Visitors now see a short contact form instead of the assistant, and what they leave is saved as leads waiting for you. Choose a plan to switch the assistant back on and unlock them.`,
       ctaLabel: "Choose a plan",
     };
   }
@@ -190,7 +186,7 @@ export function getUsageBannerContent(state: SubscriptionState): UsageBannerCont
     return {
       tone: "destructive",
       title: "You're over your monthly limit",
-      body: `You've had ${used} conversations this period on the ${state.plan?.name ?? "current"} plan, which includes ${limit}. Nothing has been switched off and visitors are still being answered — upgrading keeps your bill predictable.`,
+      body: `You've had ${used} conversations this period on the ${state.plan?.name ?? "current"} plan, which includes ${limit}. The assistant keeps answering for up to 20% more conversations, but leads from those are locked until you upgrade or the next month starts. Past that, visitors see a contact form instead.`,
       ctaLabel: state.suggestedUpgrade ? `Upgrade to ${state.suggestedUpgrade.name}` : "View plans",
     };
   }
@@ -201,7 +197,7 @@ export function getUsageBannerContent(state: SubscriptionState): UsageBannerCont
     return {
       tone: "warning",
       title: "You're approaching your trial limit",
-      body: `You've used ${used} of your ${limit} trial conversations. You won't be cut off when you reach ${limit} — pick a plan whenever you're ready.`,
+      body: `You've used ${used} of your ${limit} trial conversations. When you reach ${limit}, visitors see a contact form instead of the assistant until you pick a plan.`,
       ctaLabel: "Choose a plan",
     };
   }
@@ -209,7 +205,7 @@ export function getUsageBannerContent(state: SubscriptionState): UsageBannerCont
   return {
     tone: "warning",
     title: "You're approaching your monthly limit",
-    body: `You've used ${used} of ${limit} conversations this period. You won't be cut off if you go over, but it's worth a look.`,
+    body: `You've used ${used} of ${limit} conversations this period. Over the limit the assistant keeps answering for up to 20% more conversations, but those leads stay locked until you upgrade or the next month starts.`,
     ctaLabel: state.suggestedUpgrade ? `Upgrade to ${state.suggestedUpgrade.name}` : "View plans",
   };
 }

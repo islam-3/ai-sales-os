@@ -1,3 +1,4 @@
+import { isLocked } from "@/lib/usage-access";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getCurrentTenant } from "@/lib/dashboard-tenant";
@@ -43,7 +44,8 @@ export default async function LeadPage({ params }: { params: Promise<{ leadId: s
         .eq("id", leadId)
         .maybeSingle()
     : { data: null, error: null };
-  const lead = data as unknown as LeadProfile | null;
+  // A locked lead is not shown yet; the dashboard says how many are waiting and how they unlock.
+  const lead = data && !isLocked((data as { qualification_data?: Record<string, unknown> | null }).qualification_data ?? null) ? (data as unknown as LeadProfile) : null;
 
   return (
     <DashboardShell businessName={businessName} title="Lead" description="Everything we have on this lead so far.">

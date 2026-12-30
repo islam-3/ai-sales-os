@@ -9,6 +9,9 @@ import { OnboardingChecklist } from "@/components/dashboard/OnboardingChecklist"
 import { UsageBanner } from "@/components/dashboard/UsageBanner";
 import { StatCards } from "@/components/dashboard/StatCards";
 import { InsightsSection } from "@/components/dashboard/InsightsSection";
+import { LeadsWaitingBanner } from "@/components/dashboard/LeadsWaitingBanner";
+import { settleLocks } from "@/lib/usage-gate";
+import { isLocked } from "@/lib/usage-access";
 import { LeadsSection } from "@/components/dashboard/LeadsSection";
 
 // Always fetch fresh — this is a live CRM view, not something to cache,
@@ -82,7 +85,15 @@ export default async function DashboardPage() {
     current_period_conversations: tenantRow?.current_period_conversations ?? null,
   });
 
-  const leads = (leadData ?? []) as unknown as LeadProfile[];
+  // Locked leads (over the plan, or no active plan) are not shown; they are counted as "waiting".
+  // Settling first lets a renewal or an upgrade unlock them at once, on this very page load.
+  const settled = tenantRow
+    ? await settleLocks({ id: tenantId, subscription: subscriptionRow(tenantRow) }, new Date()).catch(() => null)
+    : null;
+  const unlockedNow = (settled?.unlocked ?? 0) > 0;
+  const allLeads = (unlockedNow ? ((await supabase.from("lead_profile").select("id, name, contact_info, status, created_at, ai_summary, qualification_score, qualification_data, session_id").eq("tenant_id", tenantId).order("created_at", { ascending: false })).data ?? leadData) : leadData) as unknown as LeadProfile[] | null;
+  const leads = (allLeads ?? []).filter((l) => !isLocked(l.qualification_data as Record<string, unknown> | null));
+  const waiting = (allLeads ?? []).filter((l) => isLocked(l.qualification_data as Record<string, unknown> | null) && Boolean(l.contact_info)).length;
 
   const kpis = computeKpis(leads);
 
@@ -120,6 +131,7 @@ export default async function DashboardPage() {
             </div>
           )}
           <UsageBanner state={subscription} />
+          <LeadsWaitingBanner count={waiting} />
           {onboarding.visible && <OnboardingChecklist state={onboarding} />}
           <ChatLinkCard
             slug={slug}
@@ -141,4 +153,16 @@ export default async function DashboardPage() {
       )}
     </DashboardShell>
   );
+}
+
+function subscriptionRow(t: Record<string, unknown>) {
+  return {
+    plan_id: (t.plan_id as string | null) ?? null,
+    subscription_status: (t.subscription_status as string | null) ?? null,
+    trial_started_at: (t.trial_started_at as string | null) ?? null,
+    trial_ends_at: (t.trial_ends_at as string | null) ?? null,
+    current_period_start: (t.current_period_start as string | null) ?? null,
+    current_period_end: (t.current_period_end as string | null) ?? null,
+    current_period_conversations: (t.current_period_conversations as number | null) ?? null,
+  };
 }

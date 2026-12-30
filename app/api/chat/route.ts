@@ -3,6 +3,8 @@ import { openai } from "@/lib/openai";
 import { supabaseServer } from "@/lib/supabase-server";
 import { isValidSessionId } from "@/lib/constants";
 import { resolveTenantBySlug, TenantStoreUnavailable } from "@/lib/resolve-tenant";
+import { checkContactForm, gateTurn, saveLockedLead } from "@/lib/usage-gate";
+import { GATE_TEXTS, isLocked } from "@/lib/usage-access";
 import { BEHAVIOUR_PROMPT, buildSystemPrompt, businessFactsForJudge } from "@/lib/business-prompt";
 import { recordUsage } from "@/lib/usage";
 import { recordConversationStart } from "@/lib/conversation-metering";
@@ -404,6 +406,11 @@ async function notifyOwnerOfNewLead(
   // the send): one more try, once the claim is old enough that nothing can still be running.
   const stale = Boolean(row && staleSending(row.qualification_data, row.owner_notified_at));
   if (!row || (row.owner_notified_at && !stale) || !row.contact_info) return;
+  // A locked lead is not shown to the owner yet (over the plan, or no active plan), so no email.
+  if (isLocked(row.qualification_data)) {
+    console.info("[lead-email] skipped", { sessionId, tenantId, reason: "lead is locked" });
+    return;
+  }
 
   const configured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
   // The account email is read only when an email will actually go out.
@@ -686,6 +693,42 @@ async function recordDegradedTurn(row: DegradedTurnRow) {
 // the function's limit; give it room rather than the platform default.
 export const maxDuration = 60;
 
+/**
+ * The contact form shown instead of the chat (no active plan, past the 20%, a free-tier cap) or at the end
+ * of a conversation that reached its message cap. Saves the name and number; never calls a model.
+ * Accepted only when the visitor really is in that state, so it cannot be used to fill a dashboard.
+ */
+async function handleContactForm(input: {
+  tenant: NonNullable<Awaited<ReturnType<typeof resolveTenantBySlug>>>;
+  tenantId: string;
+  sessionId: string;
+  contactForm: unknown;
+  headers: Headers;
+  browserLanguage?: string;
+}) {
+  const { tenant, tenantId, sessionId } = input;
+  const gate = await gateTurn({ tenant, sessionId, visitorMessage: "", headers: input.headers, browserLanguage: input.browserLanguage, readOnly: true });
+  if (gate.kind === "proceed") return NextResponse.json({ error: "The chat is available." }, { status: 409 });
+  const texts = GATE_TEXTS[gate.language];
+  const checked = checkContactForm(input.contactForm);
+  if (!checked.ok) return NextResponse.json({ error: texts.invalidPhone, field: checked.field }, { status: 422 });
+  const first = (input.contactForm as { message?: unknown }).message;
+  const now = new Date();
+  if (gate.kind === "cap") {
+    // The conversation keeps its lead: add the details to it, and tell the owner as for any lead.
+    await saveLockedLead({ tenantId, sessionId, kind: null, now, name: checked.name, contact: checked.phone });
+    keepAlive(
+      notifyOwnerOfNewLead(sessionId, tenantId, { automated: false, settings: tenant.settings, businessName: tenant.businessName }).catch((error) => {
+        console.error("[lead-email] crashed", { sessionId, tenantId, error: String((error as Error)?.message ?? error).slice(0, 200) });
+      }),
+      "notifyOwnerOfNewLead"
+    );
+  } else {
+    await saveLockedLead({ tenantId, sessionId, kind: "no_access", now, name: checked.name, contact: checked.phone, firstMessage: typeof first === "string" ? first : undefined });
+  }
+  return NextResponse.json({ reply: texts.thanks, gate: { kind: "done" } });
+}
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -695,7 +738,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    return await handleChat(body);
+    return await handleChat(body, req.headers);
   } catch (error) {
     // The database is down: not a model failure, and not the visitor's
     // link. Said loudly and by name, then the same safe fallback.
@@ -750,9 +793,13 @@ async function degradedReply(body: Record<string, unknown>): Promise<string> {
   return safeFallbackFor(message ? [message] : [], chatLanguage);
 }
 
-async function handleChat(body: Record<string, unknown>) {
-  const { message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill, automated, source } =
+async function handleChat(body: Record<string, unknown>, requestHeaders: Headers) {
+  const { contactForm, browserLanguage, message, photoPath, sessionId, slug, openingMessage, skipCapture, includeSignals, replyModel, extractionModel, fallbackDrill, automated, source } =
     body as {
+      /** The no-model contact form: { name, phone, message? } (lib/usage-gate.ts). */
+      contactForm?: unknown;
+      /** navigator.language of the visitor, to pick the language of the fixed gate text. */
+      browserLanguage?: unknown;
       message?: unknown;
       photoPath?: unknown;
       sessionId?: unknown;
@@ -788,11 +835,31 @@ async function handleChat(body: Record<string, unknown>) {
     return NextResponse.json({ error: "sessionId is required" }, { status: 400 });
   }
 
+  const browserLang = typeof browserLanguage === "string" ? browserLanguage.slice(0, 20) : undefined;
+
+  // The contact form of the no-model path (rules in lib/usage-access.ts): saves a locked lead, no model.
+  if (contactForm !== undefined) {
+    return handleContactForm({ tenant, tenantId, sessionId, contactForm, headers: requestHeaders, browserLanguage: browserLang });
+  }
+
   const trimmedMessage = typeof message === "string" ? message.trim() : "";
   const hasPhoto = typeof photoPath === "string" && photoPath.length > 0;
 
   if (!trimmedMessage && !hasPhoto) {
     return NextResponse.json({ error: "message or photoPath is required" }, { status: 400 });
+  }
+
+  // May this tenant use the model now? Decided before ANY model call, from the database state alone
+  // (lib/usage-access.ts): over the plan inside the 20% keeps the chat and locks the lead; past it, or
+  // with no active plan, or at a free-tier cap, the visitor gets the contact form and nothing is spent.
+  const gate = await gateTurn({ tenant, sessionId, visitorMessage: trimmedMessage, headers: requestHeaders, browserLanguage: browserLang });
+  if (gate.kind !== "proceed") {
+    const texts = gate.texts;
+    const showForm = gate.kind === "form" || !gate.hasContact;
+    return NextResponse.json({
+      reply: gate.reply,
+      gate: { kind: showForm ? "form" : "limit", language: gate.language, texts: { name: texts.name, phone: texts.phone, send: texts.send, thanks: texts.thanks, invalidPhone: texts.invalidPhone } },
+    });
   }
 
   // Combine typed text with a marker noting the photo, so the conversation
@@ -1441,6 +1508,8 @@ async function handleChat(body: Record<string, unknown>) {
       ...(teamAllowed.handoff ? { teamHandoffAllowed: true } : {}),
       ...(reasked(reply, collected).length ? { reasked: reasked(reply, collected) } : {}),
       ...(named?.dropped ? { nameDropped: true } : {}),
+      // Who started this conversation (a hash of the address), counted for the per-visitor daily cap.
+      ...(gate.visitorKey && !(history ?? []).some((row) => row.role === "user") ? { visitor: gate.visitorKey } : {}),
       // Where the visit came from, on the first turn of the conversation.
       ...(parseLeadSource(source) && !(history ?? []).some((row) => row.role === "user") ? { source: parseLeadSource(source) } : {}),
       businessFacts: businessFacts.length,
