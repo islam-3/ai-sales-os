@@ -404,6 +404,25 @@ round per fault.
 (timing answers), 6, 7 and 9, the goal/situation fault, the extraction cache
 key, the new-chat action and the prices.
 
+**MUST-DO, in the rounds named (2026-12-31):**
+
+- **Paddle round, must-do:** the rule "an active plan with a lapsed period rolls
+  into a fresh month" (`getSubscriptionState`, `decideAccess` in
+  `lib/usage-access.ts`, and `record_conversation_start`) must apply only to
+  owner demo tenants (prof-clinic). For paying tenants an active period must be
+  confirmed by Paddle; a missed webhook must never mean free months (an active
+  tenant whose period lapsed without a Paddle renewal gets the same treatment as
+  past_due, then the form). Add a test for it.
+- **Sign-up / onboarding round, must-do:** chats the logged-in owner starts with
+  their own assistant (dashboard preview, or their own chat link while signed in)
+  must not count toward the per-visitor 5-per-day cap, so an owner testing on day
+  one never sees the contact form. They still count toward the plan and the daily
+  free spending cap.
+- **Launch, must-do:** review the $5 daily free-usage cap
+  (`FREE_DAILY_SPEND_CAP_USD` in `lib/usage-access.ts`, the one place to change it)
+  once several trials run at the same time, so real visitors of trial businesses
+  do not get the contact form on a busy day.
+
 0. **Native review of the fallback form text** (`GATE_TEXTS` in
    `lib/usage-access.ts`, 7 languages: form heading, labels, thanks, message-cap
    text, invalid-number text).
