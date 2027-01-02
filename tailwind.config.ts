@@ -60,6 +60,17 @@ const config: Config = {
           silver: "hsl(var(--naroxe-silver) / <alpha-value>)",
           base: "hsl(var(--naroxe-base) / <alpha-value>)",
         },
+        // The marketing site (app/(marketing)): white and navy only, fixed values that
+        // do not follow the app's light/dark theme.
+        mk: {
+          navy: "#16243A",
+          ink: "#4A5568",
+          soft: "#5A6577",
+          line: "#E4E7EC",
+          tint: "#F6F7F9",
+          hero: "#FAFBFD",
+          link: "#3565FF",
+        },
         success: {
           DEFAULT: "hsl(var(--success) / <alpha-value>)",
           foreground: "hsl(var(--success-foreground) / <alpha-value>)",

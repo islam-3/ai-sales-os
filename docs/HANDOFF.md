@@ -85,6 +85,15 @@ Merged to `master` (`ac9be09`; smoke test passed, 8 sessions, **$0.1630**,
   (hair transplant) added to the suite (16 personas, about $0.36).
 - **Limit:** the owner's words are inserted as written; they are not translated.
 
+## 0.14 Marketing site (2027-01-02, branch `claude/marketing-site`, NOT merged)
+
+- "/" is now the marketing home (was a redirect to /dashboard); `/pricing` is new. Routes live in `app/(marketing)/`, components in `components/marketing/`. No model calls, no new dependencies, chat route untouched.
+- Colours are the `mk` tokens in `tailwind.config.ts` (white and navy, fixed; the marketing pages ignore the dark theme). Geist via `next/font` with Inter and system-ui fallbacks.
+- Server components throughout; the only client component is the monthly/yearly switch (`PricingPlans`). Prices come from `lib/plans.ts`. The header shows "Dashboard" instead of "Log in" when a Supabase session exists.
+- `/terms`, `/privacy`, `/refund` are now "This page is being written." with noindex. The old draft Terms and Privacy text (and `components/legal/LegalPage.tsx`) was removed from the tree; it is in git history before this branch if a lawyer wants a starting point.
+- **Later round:** the "paste your website link" auto-setup promised in the "Try it on your own business" band does not exist yet. Until it does, that copy is ahead of the product.
+- Not matched: no Lighthouse run (no network to a public URL); only checked by screenshots at 360px and 1440px.
+
 ## 0.13 Usage rules and cost protection (2026-12-30)
 
 **Before this, nothing protected cost:** plans, the trial window and the
